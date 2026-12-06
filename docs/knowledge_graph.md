@@ -521,3 +521,117 @@ schema operations or graph storage operations.
 
 No additional model weights, GPU, external graph
 database server or paid API tokens are required.
+
+
+## Phase 8.2 - Verified Benchmark Results
+
+Benchmark date: December 6, 2026
+
+### Automated Tests
+
+| Metric | Result |
+|---|---:|
+| Graph schema tests | 40 passed |
+| Graph engine tests | 55 passed |
+| Combined graph tests | 95 passed |
+| Complete regression suite | 476 passed |
+| Regression duration | 22.67 seconds |
+| Failed tests | 0 |
+
+### Graph Engine Experiment
+
+| Metric | Result |
+|---|---:|
+| Nodes | 5 |
+| Logical edges | 4 |
+| Unique evidence records | 5 |
+| Graph revision | 5 |
+| Evidence payload | 223 bytes |
+| Insertion latency | 1.6424 ms |
+| Alias lookup latency | 0.0509 ms |
+| Ownership lookup latency | 0.0774 ms |
+| Embedding calls | 0 |
+| Vector queries | 0 |
+| Generative LLM calls | 0 |
+| Generation tokens | 0 |
+
+The structured ownership query correctly
+returned Alice Smith with supporting evidence.
+
+Duplicate triple insertion preserved graph state.
+
+Cascade deletion produced four remaining nodes,
+two edges and two evidence records.
+
+### Performance Benchmark
+
+| Metric | 100 Nodes | 500 Nodes | 1000 Nodes |
+|---|---:|---:|---:|
+| Insertion latency (ms) | 17.7309 | 182.7088 | 689.3833 |
+| Triples per second | 5583.47 | 2731.12 | 1449.12 |
+| Statistics latency (ms) | 1.2820 | 5.4297 | 12.3214 |
+| Alias lookup median (ms) | 0.0038 | 0.0031 | 0.0029 |
+| Alias lookup p95 (ms) | 0.0082 | 0.0037 | 0.0033 |
+| ID lookup median (ms) | 0.0013 | 0.0012 | 0.0011 |
+| Relationship median (ms) | 0.0065 | 0.0055 | 0.0053 |
+| Relationship p95 (ms) | 0.0142 | 0.0060 | 0.0057 |
+| Evidence payload (KiB) | 3.56 | 18.79 | 37.83 |
+
+The pasted terminal output for the final
+benchmark dataset was partially truncated.
+
+The 1000-node dataset identification is inferred
+from the configured sizes and evidence count.
+
+### Resource Measurements
+
+| Metric | 100 Nodes | 500 Nodes |
+|---|---:|---:|
+| RSS before insertion | 77.92 MiB | 78.80 MiB |
+| RSS after queries | 78.16 MiB | 79.77 MiB |
+| Observed RSS increase | 0.24 MiB | 0.97 MiB |
+
+Available system RAM remained approximately
+8.16 to 8.17 GiB.
+
+The 1000-node process RSS was not available
+in the supplied terminal output.
+
+These measurements are process snapshots,
+not peak memory measurements.
+
+### Performance Observations
+
+Lookup latency remained approximately stable
+across the tested synthetic chain graphs.
+
+Insertion latency increased approximately
+38.88 times between the 100-node and
+1000-node datasets.
+
+Repeated NetworkX edge-count calculations
+are a potential insertion bottleneck.
+
+Profiling and incremental edge-count
+optimization remain future work.
+
+### Verification Limitations
+
+- Benchmark graphs are synthetic chains.
+- Evidence records are manually constructed.
+- No automatic document extraction was tested.
+- No multi-hop reasoning was tested.
+- No production-scale capacity is established.
+- Some benchmark output was truncated.
+- Persistent storage remains unimplemented.
+
+### Phase Conclusion
+
+Phase 8.2 is functionally verified.
+
+All 476 automated regression tests passed.
+
+Implementation commit: 6c0a9ff
+
+The next phase introduces transactional
+SQLite graph persistence.
