@@ -245,4 +245,35 @@ class GenerationConfig:
 
     max_ram_usage_percent: float = 80.0
 
-    allow_cloud: bool = False    
+    allow_cloud: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class RAGConfig:
+    """Configuration for evidence-aware RAG execution."""
+
+    default_mode: str = "auto"
+
+    default_model_role: str = "fast"
+
+    generation_enabled: bool = True
+
+    retrieval_top_k: int = 8
+
+    min_similarity: float = 0.25
+
+    max_context_chunks: int = 5
+
+    max_prompt_bytes: int = 3200
+
+    context_length: int = 4096
+
+    max_output_tokens: int = 256
+
+    prompt_overhead_reserve: int = 256
+
+    min_available_ram_gb: float = 3.0
+
+    max_ram_usage_percent: float = 80.0
+
+    fallback_to_evidence: bool = True        
