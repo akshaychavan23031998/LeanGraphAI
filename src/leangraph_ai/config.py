@@ -219,3 +219,30 @@ class IndexConfig:
     default_top_k: int = 8
 
     min_similarity: float = 0.25
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationConfig:
+    """Configuration for local language model execution."""
+
+    base_url: str = "http://127.0.0.1:11434"
+
+    default_model: str = "qwen2.5-coder:1.5b"
+
+    context_length: int = 4096
+
+    max_output_tokens: int = 256
+
+    temperature: float = 0.0
+
+    keep_alive: int = 0
+
+    timeout_seconds: int = 180
+
+    num_threads: int = 2
+
+    min_available_ram_gb: float = 3.0
+
+    max_ram_usage_percent: float = 80.0
+
+    allow_cloud: bool = False    
