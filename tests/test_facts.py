@@ -385,3 +385,89 @@ def test_multiline_relationship(extractor):
 
     assert result.status == "supported"
     assert result.value == "Lina Bose"
+
+
+def test_leading_whitespace_fact(extractor):
+
+    evidence = make_evidence(
+        " The project owner is Alice Smith."
+    )
+
+    result = extractor.extract(
+        "Who is the project owner?",
+        [evidence],
+    )
+
+    assert result.status == "supported"
+    assert result.value == "Alice Smith"
+
+    fact = result.facts[0]
+
+    assert fact.evidence.text == (
+        "The project owner is Alice Smith."
+    )
+
+    assert fact.evidence.citation.start_char == (
+        evidence.citation.start_char + 1
+    )
+
+
+def test_extracted_fact_can_be_reextracted(extractor):
+
+    original = make_evidence(
+        "Some background information. "
+        "The project owner is Alice Smith. "
+        "Other information."
+    )
+
+    first = extractor.extract(
+        "Who is the project owner of Project Atlas?",
+        [original],
+        trusted_scope="Project Atlas",
+    )
+
+    assert first.status == "supported"
+
+    extracted_evidence = first.facts[0].evidence
+
+    second = extractor.extract(
+        "Who is the project owner of Project Atlas?",
+        [extracted_evidence],
+        trusted_scope="Project Atlas",
+    )
+
+    assert second.status == "supported"
+    assert second.value == "Alice Smith"
+
+
+def test_extraction_trims_whitespace_with_offsets(extractor):
+
+    original = make_evidence(
+        "Background information.\n\n"
+        "The storage owner is Alice Smith."
+    )
+
+    result = extractor.extract(
+        "Who is the storage owner?",
+        [original],
+    )
+
+    assert result.status == "supported"
+
+    fact = result.facts[0].evidence
+
+    start = (
+        fact.citation.start_char
+        - original.citation.start_char
+    )
+
+    end = (
+        fact.citation.end_char
+        - original.citation.start_char
+    )
+
+    assert fact.text == (
+        "The storage owner is Alice Smith."
+    )
+
+    assert original.text[start:end] == fact.text

@@ -276,4 +276,20 @@ class RAGConfig:
 
     max_ram_usage_percent: float = 80.0
 
-    fallback_to_evidence: bool = True        
+    fallback_to_evidence: bool = True
+
+
+
+@dataclass(frozen=True, slots=True)
+class IntelligentRAGConfig(RAGConfig):
+    """Configuration for strict evidence-aware execution."""
+
+    trusted_scope: str | None = None
+
+    deterministic_enabled: bool = True
+
+    hybrid_reranking_enabled: bool = True
+
+    precise_passages_enabled: bool = True
+
+    abstain_on_unresolved_scoped_fact: bool = True            

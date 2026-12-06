@@ -24,6 +24,7 @@ RAGMode = Literal[
 ExecutionRoute = Literal[
     "metadata",
     "extractive",
+    "deterministic",
     "generate",
     "abstain",
 ]
@@ -88,6 +89,16 @@ class RAGMetrics:
 
     generation: GenerationMetrics | None = None
 
+    # Intelligent RAG quality metrics
+
+    reranking_time_ms: float = 0.0
+
+    passage_selection_time_ms: float = 0.0
+
+    fact_extraction_time_ms: float = 0.0
+
+    validation_time_ms: float = 0.0
+
     @property
     def total_tokens(self) -> int:
 
@@ -128,3 +139,7 @@ class RAGResponse:
     metrics: RAGMetrics = field(
         default_factory=RAGMetrics
     )
+
+    # Intelligent RAG answer-support validation
+
+    validation_status: str = "not_applicable"

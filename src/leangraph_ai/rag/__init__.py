@@ -4,6 +4,8 @@ from .context_builder import ContextBuilder
 
 from .engine import RAGEngine
 
+from .intelligent_engine import IntelligentRAGEngine
+
 from .router import ExecutionRouter
 
 from .schemas import (
@@ -23,6 +25,7 @@ __all__ = [
     "ExecutionRouter",
     "ExecutionRoute",
     "RAGEngine",
+    "IntelligentRAGEngine",
     "RAGMetrics",
     "RAGMode",
     "RAGRequest",

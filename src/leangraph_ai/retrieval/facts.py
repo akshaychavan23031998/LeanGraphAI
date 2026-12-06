@@ -174,7 +174,7 @@ class DeterministicFactExtractor:
             )
 
             patterns.append(
-                rf"(?:^|(?<=[.!?])\s+)"
+                rf"(?:^\s*|(?<=[.!?])\s+)"
                 rf"(?:the\s+)?{attribute}"
                 rf"\s+of\s+{subject}"
                 rf"\s+(?:is|are)\s+"
@@ -186,7 +186,7 @@ class DeterministicFactExtractor:
             # is Alice Smith.
 
             patterns.append(
-                rf"(?:^|(?<=[.!?])\s+)"
+                rf"(?:^\s*|(?<=[.!?])\s+)"
                 rf"{subject}['’]s\s+{attribute}"
                 rf"\s+(?:is|are)\s+"
                 rf"(?P<value>[^.!?;\n]+)"
@@ -194,7 +194,8 @@ class DeterministicFactExtractor:
             )
 
         # An implicit subject is accepted only when
-        # the caller explicitly supplies trusted scope.
+        # the caller explicitly supplies matching
+        # trusted scope, or no subject is requested.
 
         scope_matches = (
             query.subject is None
@@ -208,7 +209,7 @@ class DeterministicFactExtractor:
         if scope_matches:
 
             patterns.append(
-                rf"(?:^|(?<=[.!?])\s+)"
+                rf"(?:^\s*|(?<=[.!?])\s+)"
                 rf"(?:the\s+)?{attribute}"
                 rf"\s+(?:is|are)\s+"
                 rf"(?P<value>[^.!?;\n]+)"
@@ -237,6 +238,17 @@ class DeterministicFactExtractor:
 
                 start = match.start()
                 end = match.end()
+
+                # Remove leading whitespace consumed by
+                # the sentence boundary without changing
+                # the original source text.
+                #
+                # Adjusting the start offset preserves
+                # exact citation provenance and allows
+                # extracted facts to be validated again.
+
+                while start < end and text[start].isspace():
+                    start += 1
 
                 if (
                     end < len(text)
