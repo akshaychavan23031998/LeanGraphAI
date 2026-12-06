@@ -1,0 +1,44 @@
+[project]
+name = "leangraph-ai"
+version = "0.1.0"
+description = "A local-first, resource-efficient and model-agnostic document intelligence framework."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+
+keywords = [
+    "artificial-intelligence",
+    "rag",
+    "graphrag",
+    "embeddings",
+    "knowledge-graph",
+    "local-ai",
+    "semantic-search",
+    "document-intelligence",
+]
+
+dependencies = [
+    "numpy==2.5.5",
+    "sentence-transformers==5.5.1",
+    "torch==2.15.0",
+    "transformers==5.5.4",
+]
+
+[project.urls]
+Homepage = "https://github.com/akshaychavan23031998/LeanGraphAI"
+Repository = "https://github.com/akshaychavan23031998/LeanGraphAI"
+Issues = "https://github.com/akshaychavan23031998/LeanGraphAI/issues"
+
+[project.scripts]
+leangraph-ai = "leangraph_ai:main"
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
