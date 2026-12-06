@@ -156,4 +156,42 @@ class CacheConfig:
 
     memory_cache_max_entries: int = 128
 
-    memory_cache_max_bytes: int = 16 * 1024 * 1024            
+    memory_cache_max_bytes: int = 16 * 1024 * 1024
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentConfig:
+    """Configuration for local document processing."""
+
+    max_file_size_mb: int = 25
+
+    max_pages: int = 300
+
+    max_extracted_characters: int = 2_000_000
+
+    max_documents: int = 100
+
+    max_chunks_per_document: int = 2000
+
+    chunk_size_tokens: int = 200
+
+    chunk_overlap_tokens: int = 40
+
+    embedding_max_sequence_length: int = 256
+
+    tokenizer_model: str = (
+        "sentence-transformers/all-MiniLM-L6-v2"
+    )
+
+    tokenizer_revision: str = (
+        "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+    )
+
+    local_files_only: bool = True
+
+    registry_path: Path = (
+        Path.home()
+        / ".leangraph-ai"
+        / "documents"
+        / "registry.sqlite3"
+    )                
