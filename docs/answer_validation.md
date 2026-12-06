@@ -145,3 +145,56 @@ Local development remains limited to Qwen
 2.5 Coder 1.5B and 3B.
 
 Neither model is required for validation tests.
+
+
+
+
+## Verified Answer-Support Validation Benchmark
+
+Benchmark date: December 6, 2026
+
+### Automated Tests
+
+- Validator tests: 30 passed
+- Validator test duration: 2.09 seconds
+- Complete regression suite: 351 passed
+- Regression duration: 21.48 seconds
+- Failed tests: 0
+
+### Evaluation Results
+
+- Total validation cases: 11
+- Passed: 11
+- Failed: 0
+- Expected outcome agreement: 100%
+- Accepted answers: 2
+- Non-accepted answers: 9
+- Mean validation latency: 3.1879 ms
+- Vector queries: 0
+- Generative LLM calls: 0
+
+### Verified Capabilities
+
+- Correct explicit answer acceptance
+- Incorrect ownership relationship rejection
+- Incorrect factual value rejection
+- Unrelated citation rejection
+- Invented citation rejection
+- Missing citation rejection
+- Unsupported additional claim rejection
+- Invented revenue rejection
+- Source provenance validation
+- Retrieved candidate conflict detection
+
+### Limitations
+
+The evaluation uses a small synthetic corpus
+and reconstructed candidate answers.
+
+The reported 100% agreement does not establish
+general-purpose factual verification accuracy.
+
+The validator remains limited to supported
+explicit extraction and answer patterns.
+
+Central RAG integration is the next checkpoint.
