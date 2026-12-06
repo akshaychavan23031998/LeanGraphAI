@@ -39,3 +39,11 @@ class GraphStoreError(LeanGraphAIError):
 
 class RetrievalError(LeanGraphAIError):
     """Raised when information retrieval fails."""
+
+
+class CacheError(LeanGraphAIError):
+    """Raised when cache operations fail."""
+
+
+class CacheCompatibilityError(CacheError):
+    """Raised when cached data is incompatible."""

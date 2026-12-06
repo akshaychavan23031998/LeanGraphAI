@@ -85,4 +85,43 @@ class VectorStoreConfig:
 
     max_batch_size: int = 256
 
-    hnsw_num_threads: int = 2    
+    hnsw_num_threads: int = 2
+
+
+@dataclass(frozen=True, slots=True)
+class SearchConfig:
+    """Configuration for semantic retrieval."""
+
+    top_k: int = 5
+
+    min_similarity: float = 0.25
+
+    candidate_multiplier: int = 3
+
+    max_candidates: int = 100
+
+
+@dataclass(frozen=True, slots=True)
+class CacheConfig:
+    """Configuration for persistent retrieval caching."""
+
+    enabled: bool = True
+
+    exact_cache_enabled: bool = True
+
+    semantic_cache_enabled: bool = False
+
+    semantic_similarity_threshold: float = 0.97
+
+    ttl_seconds: int = 3600
+
+    max_entries: int = 1000
+
+    semantic_scan_limit: int = 256
+
+    database_path: Path = (
+        Path.home()
+        / ".leangraph-ai"
+        / "cache"
+        / "retrieval_cache.sqlite3"
+    )        
