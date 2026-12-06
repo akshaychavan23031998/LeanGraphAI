@@ -292,4 +292,4 @@ class IntelligentRAGConfig(RAGConfig):
 
     precise_passages_enabled: bool = True
 
-    abstain_on_unresolved_scoped_fact: bool = True         
+abstain_on_unresolved_scoped_fact: bool = True         
