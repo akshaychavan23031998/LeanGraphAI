@@ -66,3 +66,23 @@ class LLMConfig:
     temperature: float = 0.0
     keep_alive: int = 0
     allow_cloud: bool = False
+
+@dataclass(frozen=True, slots=True)
+class VectorStoreConfig:
+    """Configuration for persistent vector storage."""
+
+    persist_directory: Path = (
+        Path.home()
+        / ".leangraph-ai"
+        / "vector_db"
+    )
+
+    collection_name: str = "leangraph_documents"
+
+    distance_metric: str = "cosine"
+
+    default_top_k: int = 5
+
+    max_batch_size: int = 256
+
+    hnsw_num_threads: int = 2    
