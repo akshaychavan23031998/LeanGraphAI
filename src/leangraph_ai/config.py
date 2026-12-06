@@ -194,4 +194,28 @@ class DocumentConfig:
         / ".leangraph-ai"
         / "documents"
         / "registry.sqlite3"
-    )                
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class IndexConfig:
+    """Configuration for persistent document indexing."""
+
+    registry_path: Path = (
+        Path.home()
+        / ".leangraph-ai"
+        / "indexing"
+        / "registry.sqlite3"
+    )
+
+    collection_name: str = "leangraph_pdf_documents"
+
+    max_indexed_documents: int = 100
+
+    max_indexed_chunks: int = 10000
+
+    indexing_batch_size: int = 32
+
+    default_top_k: int = 8
+
+    min_similarity: float = 0.25
