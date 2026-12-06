@@ -23,7 +23,7 @@ from .schemas import CacheEntry
 
 
 class SQLiteExactCache(BaseCache):
-    """Persistent SQLite cache with TTL and LRU eviction."""
+    """Persistent SQLite cache with TTL and write-recency eviction."""
 
     def __init__(
         self,
@@ -51,6 +51,7 @@ class SQLiteExactCache(BaseCache):
 
     @contextmanager
     def _connection(self):
+        """Create and safely close a SQLite connection."""
 
         connection = None
 
@@ -78,8 +79,19 @@ class SQLiteExactCache(BaseCache):
                 connection.close()
 
     def _initialize(self):
+        """Initialize the database, WAL mode and indexes."""
 
         with self._connection() as connection:
+
+            journal_mode = connection.execute(
+                "PRAGMA journal_mode=WAL"
+            ).fetchone()[0]
+
+            if journal_mode.lower() != "wal":
+
+                raise CacheError(
+                    "Failed to enable SQLite WAL mode."
+                )
 
             connection.execute(
                 """
@@ -123,6 +135,7 @@ class SQLiteExactCache(BaseCache):
 
     @staticmethod
     def _decode(row) -> CacheEntry:
+        """Deserialize a persistent cache record."""
 
         try:
 
@@ -141,6 +154,20 @@ class SQLiteExactCache(BaseCache):
                     dtype="<f4",
                 ).copy()
 
+                if (
+                    query_embedding.ndim != 1
+                    or query_embedding.size
+                    != row["dimensions"]
+                    or not np.isfinite(
+                        query_embedding
+                    ).all()
+                    or not np.any(query_embedding)
+                ):
+
+                    raise CacheError(
+                        "Invalid stored query embedding."
+                    )
+
             if row["candidate_embeddings"] is not None:
 
                 candidate_embeddings = np.frombuffer(
@@ -154,6 +181,14 @@ class SQLiteExactCache(BaseCache):
                         row["dimensions"],
                     )
                 )
+
+                if not np.isfinite(
+                    candidate_embeddings
+                ).all():
+
+                    raise CacheError(
+                        "Invalid stored candidate embeddings."
+                    )
 
             return CacheEntry(
                 key=row["cache_key"],
@@ -199,6 +234,7 @@ class SQLiteExactCache(BaseCache):
         self,
         key: str,
     ) -> CacheEntry | None:
+        """Read an unexpired cache entry without logical writes."""
 
         now = time()
 
@@ -216,51 +252,41 @@ class SQLiteExactCache(BaseCache):
 
             if row is None:
 
-                connection.execute(
-                    """
-                    DELETE FROM retrieval_cache
-                    WHERE cache_key = ?
-                    AND expires_at <= ?
-                    """,
-                    (key, now),
-                )
-
                 return None
 
-            entry = self._decode(row)
-
-            connection.execute(
-                """
-                UPDATE retrieval_cache
-                SET last_accessed = ?
-                WHERE cache_key = ?
-                """,
-                (now, key),
-            )
-
-            return entry
+            return self._decode(row)
 
     def put(
         self,
         entry: CacheEntry,
     ) -> None:
+        """Persist an entry and enforce cache capacity."""
 
-        payload = json.dumps(
-            {
-                "results": [
-                    asdict(result)
-                    for result in entry.results
-                ],
+        try:
 
-                "candidates": [
-                    asdict(result)
-                    for result in entry.candidates
-                ],
-            },
+            payload = json.dumps(
+                {
+                    "results": [
+                        asdict(result)
+                        for result in entry.results
+                    ],
 
-            ensure_ascii=False,
-            allow_nan=False,
-        )
+                    "candidates": [
+                        asdict(result)
+                        for result in entry.candidates
+                    ],
+                },
+
+                ensure_ascii=False,
+
+                allow_nan=False,
+            )
+
+        except (TypeError, ValueError) as exc:
+
+            raise CacheError(
+                "Cache payload could not be serialized."
+            ) from exc
 
         query_blob = None
 
@@ -281,15 +307,23 @@ class SQLiteExactCache(BaseCache):
                 or not np.isfinite(query).all()
                 or not np.any(query)
             ):
+
                 raise CacheError(
                     "Invalid cached query embedding."
                 )
 
-            dimensions = query.size
+            dimensions = int(query.size)
 
             query_blob = query.tobytes()
 
         if entry.candidate_embeddings is not None:
+
+            if dimensions is None:
+
+                raise CacheError(
+                    "Candidate embeddings require "
+                    "a query embedding."
+                )
 
             vectors = np.asarray(
                 entry.candidate_embeddings,
@@ -305,6 +339,7 @@ class SQLiteExactCache(BaseCache):
                 vectors.shape != expected_shape
                 or not np.isfinite(vectors).all()
             ):
+
                 raise CacheError(
                     "Invalid cached candidate embeddings."
                 )
@@ -363,6 +398,8 @@ class SQLiteExactCache(BaseCache):
                 ),
             )
 
+            # Remove expired entries during writes.
+
             connection.execute(
                 """
                 DELETE FROM retrieval_cache
@@ -371,13 +408,17 @@ class SQLiteExactCache(BaseCache):
                 (now,),
             )
 
+            # Enforce the persistent cache capacity.
+            # Eviction uses insertion/update recency,
+            # not read-access recency.
+
             connection.execute(
                 """
                 DELETE FROM retrieval_cache
                 WHERE cache_key IN (
                     SELECT cache_key
                     FROM retrieval_cache
-                    ORDER BY last_accessed DESC
+                    ORDER BY last_accessed DESC, rowid DESC
                     LIMIT -1 OFFSET ?
                 )
                 """,
@@ -389,8 +430,10 @@ class SQLiteExactCache(BaseCache):
         context_key: str,
         limit: int,
     ) -> list[CacheEntry]:
+        """Retrieve eligible semantic cache candidates."""
 
         if limit < 1:
+
             return []
 
         with self._connection() as connection:
@@ -403,7 +446,7 @@ class SQLiteExactCache(BaseCache):
                 AND expires_at > ?
                 AND query_embedding IS NOT NULL
                 AND candidate_embeddings IS NOT NULL
-                ORDER BY last_accessed DESC
+                ORDER BY last_accessed DESC, rowid DESC
                 LIMIT ?
                 """,
                 (
@@ -422,6 +465,7 @@ class SQLiteExactCache(BaseCache):
         self,
         scope_key: str,
     ) -> int:
+        """Remove all cache entries belonging to a scope."""
 
         with self._connection() as connection:
 
@@ -436,6 +480,7 @@ class SQLiteExactCache(BaseCache):
             return cursor.rowcount
 
     def purge_expired(self) -> int:
+        """Remove expired entries from persistent storage."""
 
         with self._connection() as connection:
 
@@ -450,6 +495,7 @@ class SQLiteExactCache(BaseCache):
             return cursor.rowcount
 
     def count(self) -> int:
+        """Return the number of active persistent entries."""
 
         with self._connection() as connection:
 

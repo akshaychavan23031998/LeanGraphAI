@@ -124,4 +124,36 @@ class CacheConfig:
         / ".leangraph-ai"
         / "cache"
         / "retrieval_cache.sqlite3"
-    )        
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class CacheConfig:
+    """Configuration for persistent retrieval caching."""
+
+    enabled: bool = True
+
+    exact_cache_enabled: bool = True
+
+    semantic_cache_enabled: bool = False
+
+    semantic_similarity_threshold: float = 0.97
+
+    ttl_seconds: int = 3600
+
+    max_entries: int = 1000
+
+    semantic_scan_limit: int = 256
+
+    database_path: Path = (
+        Path.home()
+        / ".leangraph-ai"
+        / "cache"
+        / "retrieval_cache.sqlite3"
+    )
+
+    memory_cache_enabled: bool = True
+
+    memory_cache_max_entries: int = 128
+
+    memory_cache_max_bytes: int = 16 * 1024 * 1024            

@@ -1,10 +1,14 @@
-"""Persistent and semantic caching public interface."""
+"""Persistent, memory and semantic caching interfaces."""
 
 from .base import BaseCache
 
 from .engine import CacheEngine
 
 from .exact_cache import SQLiteExactCache
+
+from .memory_cache import MemoryCache
+
+from .tiered_cache import TieredCache
 
 from .schemas import (
     CacheEntry,
@@ -22,6 +26,8 @@ __all__ = [
     "BaseCache",
     "CacheEngine",
     "SQLiteExactCache",
+    "MemoryCache",
+    "TieredCache",
     "SemanticCache",
     "CacheEntry",
     "CacheScope",

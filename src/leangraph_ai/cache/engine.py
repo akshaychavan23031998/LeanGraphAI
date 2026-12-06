@@ -20,7 +20,10 @@ from leangraph_ai.retrieval import (
 )
 
 from .base import BaseCache
+
 from .exact_cache import SQLiteExactCache
+
+from .tiered_cache import TieredCache
 
 from .schemas import (
     CacheEntry,
@@ -55,10 +58,21 @@ class CacheEngine:
 
         self._validate_scope()
 
+        # Backend selection:
+        #
+        # 1. Use a caller-provided backend when available.
+        # 2. Otherwise use tiered memory + SQLite caching.
+        # 3. Fall back to SQLite-only caching when
+        #    memory caching is disabled.
+
         self.backend = (
             backend
             if backend is not None
-            else SQLiteExactCache(self.config)
+            else (
+                TieredCache(self.config)
+                if self.config.memory_cache_enabled
+                else SQLiteExactCache(self.config)
+            )
         )
 
         self.semantic_cache = SemanticCache(
@@ -76,6 +90,7 @@ class CacheEngine:
         )
 
     def _validate_scope(self):
+        """Validate cache scope against vector storage."""
 
         info = (
             self.search_service
@@ -93,6 +108,7 @@ class CacheEngine:
             info.embedding_model
             != self.scope.embedding_model
         ):
+
             raise CacheCompatibilityError(
                 "Cache scope embedding model does not match."
             )
@@ -101,6 +117,7 @@ class CacheEngine:
             info.embedding_dimensions
             != self.scope.embedding_dimensions
         ):
+
             raise CacheCompatibilityError(
                 "Cache scope embedding dimensions do not match."
             )
@@ -121,6 +138,7 @@ class CacheEngine:
             revision is not None
             and revision != self.scope.embedding_revision
         ):
+
             raise CacheCompatibilityError(
                 "Cache scope embedding revision does not match."
             )
@@ -136,7 +154,8 @@ class CacheEngine:
         candidate_count,
         cache_similarity=None,
         approximate=False,
-    ):
+    ) -> SearchResponse:
+        """Construct a retrieval response with metrics."""
 
         return SearchResponse(
             query=request.query,
@@ -165,6 +184,8 @@ class CacheEngine:
                 candidates_retrieved=candidate_count,
 
                 results_returned=len(results),
+
+                generative_llm_calls=0,
             ),
         )
 
@@ -172,10 +193,13 @@ class CacheEngine:
         self,
         request: SearchRequest,
     ) -> SearchResponse:
+        """Execute cache-aware semantic retrieval."""
 
         self.search_service.validate_request(
             request
         )
+
+        # Bypass caching when explicitly disabled.
 
         if not self.config.enabled:
 
@@ -205,7 +229,18 @@ class CacheEngine:
             and request.allow_semantic_cache
         )
 
+        # ==================================================
         # STEP 1: Exact cache lookup
+        # ==================================================
+        #
+        # TieredCache automatically performs:
+        #
+        # L1 memory lookup
+        #     -> L2 SQLite lookup on miss
+        #     -> Promote L2 hit into L1
+        #
+        # A successful exact hit skips query embedding
+        # generation and vector similarity search.
 
         if self.config.exact_cache_enabled:
 
@@ -240,7 +275,9 @@ class CacheEngine:
                     "continuing with retrieval."
                 )
 
+        # ==================================================
         # STEP 2: Empty collection handling
+        # ==================================================
 
         if (
             self.search_service
@@ -264,7 +301,9 @@ class CacheEngine:
                 candidate_count=0,
             )
 
+        # ==================================================
         # STEP 3: Generate query embedding once
+        # ==================================================
 
         query_embedding = (
             self.search_service.embed_query(
@@ -274,7 +313,14 @@ class CacheEngine:
 
         embedding_calls = 1
 
+        # ==================================================
         # STEP 4: Optional semantic cache lookup
+        # ==================================================
+        #
+        # Semantic cache reuse requires both:
+        #
+        # - Global semantic caching enabled.
+        # - Explicit request-level permission.
 
         if semantic_enabled:
 
@@ -302,8 +348,8 @@ class CacheEngine:
                         )
                     )
 
-                    # If candidate reuse cannot fill the
-                    # requested results, perform normal retrieval.
+                    # Reuse candidates only if they
+                    # satisfy the requested result count.
 
                     if len(results) >= request.top_k:
 
@@ -334,7 +380,9 @@ class CacheEngine:
                     "continuing with retrieval."
                 )
 
-        # STEP 5: Retrieve from ChromaDB
+        # ==================================================
+        # STEP 5: Retrieve fresh candidates from ChromaDB
+        # ==================================================
 
         candidates = (
             self.search_service.retrieve_candidates(
@@ -352,7 +400,9 @@ class CacheEngine:
             )
         )
 
+        # ==================================================
         # STEP 6: Prepare cache entry
+        # ==================================================
 
         cache_candidates = []
 
@@ -364,8 +414,10 @@ class CacheEngine:
 
             try:
 
-                # Prepare candidate vectors for correct
-                # reranking against future query embeddings.
+                # Prepare candidate vectors so that
+                # future queries can rerank them.
+                #
+                # This adds one embedding batch call.
 
                 embedding_calls += 1
 
@@ -394,12 +446,30 @@ class CacheEngine:
 
             except Exception:
 
+                # If semantic preparation fails,
+                # retain the exact retrieval payload.
+
+                cache_candidates = []
+
+                candidate_embeddings = None
+
+                cached_query_embedding = None
+
                 logger.warning(
                     "Semantic cache preparation failed; "
                     "retaining exact retrieval results only."
                 )
 
+        # ==================================================
         # STEP 7: Persist reusable results
+        # ==================================================
+        #
+        # TieredCache writes to persistent SQLite first.
+        #
+        # Once persistence succeeds, exact result
+        # payloads are also populated into L1 memory.
+        #
+        # Semantic embedding matrices remain in L2.
 
         if (
             self.config.exact_cache_enabled
@@ -443,7 +513,9 @@ class CacheEngine:
                     "returning retrieval results."
                 )
 
+        # ==================================================
         # STEP 8: Return response and execution metrics
+        # ==================================================
 
         return self._response(
             request=request,
@@ -462,16 +534,36 @@ class CacheEngine:
         )
 
     def invalidate(self) -> int:
-        """Delete cache entries for the current scope."""
+        """Invalidate entries belonging to the current scope."""
 
         return self.backend.invalidate_scope(
             self._scope_key
         )
 
     def purge_expired(self) -> int:
+        """Remove expired cache entries."""
 
         return self.backend.purge_expired()
 
     def count(self) -> int:
+        """Return the active persistent cache entry count."""
 
         return self.backend.count()
+
+    def cache_stats(self) -> dict:
+        """Return available backend cache statistics."""
+
+        if isinstance(
+            self.backend,
+            TieredCache,
+        ):
+
+            return self.backend.stats()
+
+        return {
+            "backend": type(self.backend).__name__,
+
+            "persistent_entries": (
+                self.backend.count()
+            ),
+        }
