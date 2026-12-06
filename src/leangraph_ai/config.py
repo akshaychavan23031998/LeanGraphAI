@@ -56,16 +56,23 @@ class LLMConfig:
     """Default local generative model configuration."""
 
     provider: str = "ollama"
+
     base_url: str = "http://127.0.0.1:11434"
 
     fast_model: str = "qwen2.5-coder:1.5b"
+
     reasoning_model: str = "qwen2.5-coder:3b"
 
     context_length: int = 4096
+
     max_output_tokens: int = 256
+
     temperature: float = 0.0
+
     keep_alive: int = 0
+
     allow_cloud: bool = False
+
 
 @dataclass(frozen=True, slots=True)
 class VectorStoreConfig:
@@ -99,32 +106,6 @@ class SearchConfig:
     candidate_multiplier: int = 3
 
     max_candidates: int = 100
-
-
-@dataclass(frozen=True, slots=True)
-class CacheConfig:
-    """Configuration for persistent retrieval caching."""
-
-    enabled: bool = True
-
-    exact_cache_enabled: bool = True
-
-    semantic_cache_enabled: bool = False
-
-    semantic_similarity_threshold: float = 0.97
-
-    ttl_seconds: int = 3600
-
-    max_entries: int = 1000
-
-    semantic_scan_limit: int = 256
-
-    database_path: Path = (
-        Path.home()
-        / ".leangraph-ai"
-        / "cache"
-        / "retrieval_cache.sqlite3"
-    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,7 +260,6 @@ class RAGConfig:
     fallback_to_evidence: bool = True
 
 
-
 @dataclass(frozen=True, slots=True)
 class IntelligentRAGConfig(RAGConfig):
     """Configuration for strict evidence-aware execution."""
@@ -292,4 +272,4 @@ class IntelligentRAGConfig(RAGConfig):
 
     precise_passages_enabled: bool = True
 
-abstain_on_unresolved_scoped_fact: bool = True         
+    abstain_on_unresolved_scoped_fact: bool = True
