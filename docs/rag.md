@@ -193,3 +193,129 @@ uv run --offline python benchmarks/benchmark_rag.py --with-llm
 - Full retrieval and answer quality evaluation is pending.
 - Model registry persistence is pending.
 - Multi-hop graph reasoning is a future milestone.
+
+
+
+
+## Initial RAG Integration Benchmark
+
+Benchmark date: December 6, 2026
+
+### Automated Tests
+
+- RAG unit tests: 30 passed in 2.46 seconds.
+- Complete regression suite: 278 passed.
+- Regression duration: 17.19 seconds.
+- Failed automated tests: 0.
+
+### Corpus
+
+- Indexed PDF documents: 6
+- PDF pages: 18
+- Indexed chunks: 29
+- Corpus generation: 6
+
+### Execution Performance
+
+Each non-generative path was measured over 20 requests.
+
+| Execution Path | Without LLM | With LLM |
+|---|---:|---:|
+| Metadata median | 2.1709 ms | 1.9238 ms |
+| Uncached retrieval median | 21.2232 ms | 20.1052 ms |
+| Cached retrieval median | 2.4640 ms | 2.2738 ms |
+| Cache speed ratio | 8.61x | 8.84x |
+
+Cached evidence consistency passed.
+
+Cached retrieval required zero embedding calls,
+vector queries and generative LLM calls.
+
+### Resource Measurements
+
+| Metric | Without LLM | With LLM |
+|---|---:|---:|
+| Python process RSS | 438.28 MiB | 439.55 MiB |
+| Available system RAM | 7.36 GiB | 6.70 GiB |
+| System RAM usage | 53.6% | 57.8% |
+
+These are final resource snapshots, not peak
+memory measurements.
+
+### Initial Model Quality Evaluation
+
+Question:
+
+Who is the project owner of Project Cedar?
+
+Expected answer: Mira Rao.
+
+Expected source: ai_fundamentals.pdf, page 1.
+
+| Model | Actual Result | Quality |
+|---|---|---|
+| Qwen 1.5B | Insufficient evidence | Incorrect abstention |
+| Qwen 3B | Neha Iyer | Incorrect factual answer |
+
+The correct evidence was retrieved at rank 2.
+
+The highest-ranked passage described model
+runtime ownership instead of project ownership.
+
+The 3B model supplied an existing citation
+identifier but incorrectly interpreted its source.
+
+Citation identifier validation did not detect
+the factual grounding failure.
+
+### Generation Benchmark
+
+| Metric | Qwen 1.5B | Qwen 3B |
+|---|---:|---:|
+| Total latency | 13457.29 ms | 38231.73 ms |
+| Total tokens | 655 | 723 |
+| Generative calls | 1 | 1 |
+| Correct answer | No | No |
+
+### Verified Capabilities
+
+- Deterministic metadata execution
+- Zero-LLM evidence retrieval
+- Persistent exact retrieval caching
+- Local model execution
+- Resource admission checks
+- Missing citation rejection
+- Unknown citation rejection
+- Evidence fallback
+- Model unloading
+- Abstention for the unsupported revenue question
+
+### Outstanding Quality Issues
+
+- Semantic retrieval ranks related but incorrect
+  ownership relationships highly.
+- Small models can misinterpret source evidence.
+- Correct evidence may be omitted during context assembly.
+- Citation identifier validation does not verify
+  factual support.
+- False abstention remains possible.
+- Prompt processing dominates generation latency.
+- Generated answers are not cached.
+- Embedding initialization is not fully lazy.
+
+### Conclusion
+
+Checkpoint 7.3.2 implementation is operational.
+
+Performance and automated regression tests passed.
+
+Answer quality remains insufficient.
+
+Phase 7.3.3 will improve retrieval ranking,
+evidence selection, deterministic extraction
+and factual answer evaluation.
+
+No larger model will be introduced.
+
+The model-independent BYOM architecture remains
+unchanged.
