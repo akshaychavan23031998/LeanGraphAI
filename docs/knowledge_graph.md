@@ -5,9 +5,12 @@
 Introduce structured entity relationships alongside
 semantic vector retrieval.
 
-The graph layer aims to support explicit relationships,
-source provenance and bounded multi-hop reasoning
-without requiring generative model inference.
+The graph layer supports explicit relationships,
+source provenance and configurable graph storage,
+with future bounded multi-hop reasoning.
+
+Generative language model inference is optional
+and is not required for graph storage operations.
 
 ## Architecture
 
@@ -15,8 +18,8 @@ without requiring generative model inference.
 flowchart TD
     A[Documents] --> B[Entity and Relationship Extraction]
     B --> C[Graph Schemas]
-    C --> D[Graph Storage Interface]
-    D --> E[NetworkX Graph Engine]
+    C --> D[BaseGraphStore Interface]
+    D --> E[NetworkX Graph Store]
     D --> F[SQLite Persistent Storage]
     E --> G[Graph Traversal]
     F --> G
@@ -24,8 +27,15 @@ flowchart TD
     H --> I[Validated Answer]
 ```
 
-This is the target architecture. Phase 8.1 implements
-only the graph schemas and storage interface.
+This represents the target architecture.
+
+Phase 8.1 implemented schemas and the abstract
+graph storage interface.
+
+Phase 8.2 introduces the in-memory NetworkX backend.
+
+SQLite persistence, document extraction, multi-hop
+traversal and GraphRAG integration remain pending.
 
 ## Core Schemas
 
@@ -38,6 +48,8 @@ only the graph schemas and storage interface.
 | GraphPath | Ordered connected relationships |
 | GraphStats | Graph statistics |
 | BaseGraphStore | Backend-independent storage contract |
+| NetworkXGraphStore | In-memory graph backend |
+| GraphConfig | Graph resource limits |
 
 ## Entity Identity
 
@@ -47,14 +59,14 @@ Node identifiers use SHA-256 fingerprints of:
 - Entity type
 - Identity key
 
-The default identity key is the normalized entity name.
+The default identity key is the normalized name.
 
 Explicit identity keys can distinguish entities
 with identical names.
 
 Default name-based identity is not full entity
 resolution and must not be treated as proof that
-two mentions represent the same real-world entity.
+two mentions refer to the same real-world entity.
 
 ## Relationship Identity
 
@@ -68,15 +80,15 @@ Edge identifiers include:
 Relationships are directed.
 
 Different predicates between the same entities
-produce different edge identifiers.
+produce different logical relationships.
 
-Future storage implementations will merge
-compatible evidence for identical relationships.
+Identical logical relationships can merge
+compatible supporting evidence.
 
 ## Evidence Provenance
 
-Every graph edge requires at least one
-source evidence record.
+Every graph edge requires at least one source
+evidence record.
 
 Evidence preserves:
 
@@ -90,11 +102,11 @@ Evidence preserves:
 - Original evidence text
 
 Evidence identifiers are independent of temporary
-citation display labels such as S1 and P1.
+citation labels such as S1 and P1.
 
-Schema validation checks evidence structure and
-offset consistency. It does not independently
-verify evidence against original document bytes.
+Schema validation checks structure and offset
+consistency. It does not independently verify
+evidence against original document bytes.
 
 ## Namespace Isolation
 
@@ -107,12 +119,16 @@ multi-tenant security mechanism.
 
 ## Confidence
 
-Graph edges support confidence values from 0 to 1.
+Graph edge confidence ranges from 0 to 1.
 
 Confidence is caller-supplied metadata, not a
 calibrated probability of factual correctness.
 
-The default value does not prove source reliability.
+When compatible relationships are merged,
+the maximum supplied confidence is retained.
+
+This is a storage policy, not a statistical
+confidence aggregation method.
 
 ## Graph Storage Interface
 
@@ -127,81 +143,19 @@ BaseGraphStore defines operations for:
 - Graph statistics
 - Resource cleanup
 
-Concrete backend behavior will be implemented
-in the next checkpoints.
-
 ## Technology Selection
 
-- NetworkX for graph computation.
-- SQLite for persistent graph storage.
+- NetworkX 3.7 for graph computation.
+- SQLite for future persistent graph storage.
 - ChromaDB for existing vector retrieval.
 
-NetworkX 3.7 is already available in the local
-development environment.
+NetworkX was originally available as a transitive
+dependency in the local environment.
 
-Phase 8.1 does not import or require NetworkX.
-A direct dependency will be declared before
-implementing the NetworkX backend.
+Phase 8.2 declares NetworkX 3.7 as a direct
+runtime dependency.
 
-## Resource Requirements
-
-- No additional model weights
-- No GPU requirement
-- No external graph database server
-- No additional dependencies in Phase 8.1
-- Zero embedding calls for schema operations
-- Zero generative LLM calls
-
-## Testing
-
-```bash
-uv run --offline pytest tests/test_graph_schemas.py -v
-```
-
-## Demonstration
-
-```bash
-uv run --offline python examples/15_knowledge_graph.py
-```
-
-The demonstration uses manually constructed
-synthetic entities, relationships and evidence.
-
-It does not extract facts from real PDFs or
-perform automatic graph traversal.
-
-## Implementation Roadmap
-
-- [x] 8.1 Graph schemas and storage contract
-- [ ] 8.2 NetworkX in-memory graph engine
-- [ ] 8.3 Persistent SQLite graph storage
-- [ ] 8.4 Entity and relationship extraction
-- [ ] 8.5 Entity resolution and deduplication
-- [ ] 8.6 Bounded multi-hop traversal
-- [ ] 8.7 Hybrid vector and graph retrieval
-- [ ] 8.8 GraphRAG integration and evaluation
-
-## Current Limitations
-
-- Graph schemas do not perform graph search.
-- Entity identity resolution is preliminary.
-- Evidence structure does not establish factual truth.
-- Source verification against PDFs remains pending.
-- Automatic extraction is not implemented.
-- Persistent graph storage is not implemented.
-- Graph corpus synchronization is not implemented.
-- Conflicting relationships require future handling.
-- GraphRAG is not integrated with the RAG engine.
-
-## Model Independence
-
-The existing model-independent BYOM architecture
-remains unchanged.
-
-No generative language model is required for the
-graph foundation or its automated tests.
-
-## Phase 8.1 — Verified Experimental Results
+## Phase 8.1 - Verified Experimental Results
 
 Benchmark date: December 6, 2026
 
@@ -212,7 +166,7 @@ Benchmark date: December 6, 2026
 | Operating system | Windows 10 |
 | Python | 3.12.16 |
 | NetworkX available | 3.7 |
-| Installed usable RAM | 15.87 GiB |
+| Usable system RAM | 15.87 GiB |
 | Available RAM before testing | 8.35 GiB |
 | Generative model servers | Stopped |
 
@@ -223,9 +177,9 @@ Benchmark date: December 6, 2026
 | Graph schema tests | 40/40 | 2.64 seconds |
 | RAG integration tests | 17/17 | 2.40 seconds |
 | Complete regression suite | 421/421 | 21.87 seconds |
-| Failed tests | 0 | — |
+| Failed tests | 0 | - |
 
-### Knowledge Graph Foundation Experiment
+### Foundation Experiment
 
 | Metric | Actual Result |
 |---|---:|
@@ -248,7 +202,7 @@ graph TD
     B -->|owned_by| E[Alice Smith]
 ```
 
-### Verified Capabilities
+### Verified Phase 8.1 Capabilities
 
 - Deterministic entity identifiers.
 - Namespace-aware entity identity.
@@ -263,10 +217,10 @@ graph TD
 
 ### Regression Bug Resolution
 
-The initial full regression suite produced
+The initial regression suite produced
 414 passed tests and 7 failures.
 
-All seven failures originated from an incorrectly
+The failures originated from an incorrectly
 indented IntelligentRAGConfig field.
 
 The configuration fix restored the field and
@@ -278,21 +232,292 @@ After correction, all 421 tests passed.
 
 ### Performance Limitations
 
-The construction latency measures manually
-constructed synthetic graph schemas.
+The foundation construction latency measures
+manually constructed synthetic graph schemas.
 
 It does not measure automatic graph traversal,
-PDF extraction, graph database queries,
-persistent storage or GraphRAG retrieval.
+PDF extraction, persistent storage or GraphRAG
+retrieval.
 
 The experiment does not establish graph
 performance at production scale.
 
-### Phase Conclusion
+### Phase 8.1 Conclusion
 
-Phase 8.1 is completed within its defined scope.
+Phase 8.1 was completed and committed as 7f81d55.
 
-The next phase introduces the NetworkX
-in-memory directed multigraph implementation.
+## Phase 8.2 - NetworkX Graph Store
 
-No additional language models are required.
+### Internal Architecture
+
+```mermaid
+flowchart TD
+    A[Graph Store Operations] --> B[RLock]
+    B --> C[Record Validation]
+    C --> D[Evidence and Identity Merge]
+    D --> E[Resource Capacity Checks]
+    E --> F[Mutation]
+    F --> G[NetworkX MultiDiGraph]
+    F --> H[Entity Name and Alias Index]
+    F --> I[Relationship ID Index]
+    F --> J[Revision and Byte Accounting]
+    F -->|Unexpected insertion failure| K[Rollback]
+```
+
+### Graph Type
+
+NetworkX MultiDiGraph supports:
+
+- Directed relationships.
+- Multiple predicates between the same entities.
+- Self-referencing relationships.
+- Incoming and outgoing relationship lookup.
+
+The underlying graph is private to the store.
+
+Applications should use the public storage API
+rather than mutate NetworkX internals directly.
+
+### Node Management
+
+Nodes can be inserted and retrieved by ID.
+
+Repeated compatible nodes merge aliases
+and supporting evidence.
+
+Conflicting identity metadata and conflicting
+nonempty descriptions are rejected.
+
+Name and alias searches use normalized text.
+
+Ambiguous aliases return multiple candidates
+rather than arbitrarily selecting one entity.
+
+### Edge Management
+
+Both endpoints must exist before standalone
+edge insertion.
+
+Edges must use canonical relationship identifiers.
+
+Cross-namespace relationships are rejected.
+
+Repeated compatible relationships merge evidence
+rather than creating duplicate logical edges.
+
+### Atomic Triple Insertion
+
+A triple contains its subject, relationship
+and object.
+
+The store prepares and validates all records
+before changing graph state.
+
+Capacity validation occurs before mutation.
+
+Ordinary unexpected insertion failures trigger
+rollback of affected records and index rebuilding.
+
+The implementation does not provide crash-durable
+transactions or guarantees under fatal process
+failure or memory exhaustion.
+
+### Thread Safety
+
+Public storage operations are protected by RLock.
+
+This provides synchronization inside a single
+Python process.
+
+It does not provide multiprocessing synchronization
+or distributed graph transactions.
+
+### Resource Limits
+
+| Setting | Default |
+|---|---:|
+| Maximum nodes | 10000 |
+| Maximum edges | 30000 |
+| Maximum aliases per node | 32 |
+| Maximum evidence records per node or edge | 64 |
+| Maximum evidence text payload | 64 MiB |
+| Maximum description characters | 4096 |
+
+These are configurable development limits,
+not measured hardware capacity guarantees.
+
+Evidence byte accounting counts UTF-8 text
+payload bytes separately for each stored record.
+
+Python object overhead, graph indexes, temporary
+allocations and citation metadata are not included.
+
+### Revision Management
+
+The local graph revision increases after a
+successful state-changing mutation.
+
+Idempotent insertions do not increase revision.
+
+The graph corpus version remains zero until
+document-index synchronization is implemented.
+
+Graph revision must not be treated as the PDF
+index corpus version.
+
+### Evidence Statistics
+
+Graph statistics count unique evidence identities.
+
+Evidence bytes count payloads stored in each
+record, including repeated references across
+different records.
+
+Statistics collection scans graph records and
+is not a constant-time operation.
+
+### Deletion Behavior
+
+Deleting an edge preserves its endpoint nodes.
+
+Deleting a node removes all incident edges.
+
+Name indexes, relationship indexes and evidence
+byte accounting are updated accordingly.
+
+### Resource Cleanup
+
+Closing the store clears its in-memory graph
+and indexes.
+
+Repeated close calls are permitted.
+
+Other public operations reject access to
+a closed store.
+
+## Testing
+
+Run graph schema tests:
+
+```bash
+uv run --offline pytest tests/test_graph_schemas.py -v
+```
+
+Run graph engine tests:
+
+```bash
+uv run --offline pytest tests/test_graph_store.py -v
+```
+
+Run the entire regression suite:
+
+```bash
+uv run --offline pytest tests/ -q
+```
+
+## Demonstrations
+
+Phase 8.1 foundation:
+
+```bash
+uv run --offline python examples/15_knowledge_graph.py
+```
+
+Phase 8.2 graph engine:
+
+```bash
+uv run --offline python examples/16_graph_engine.py
+```
+
+Both demonstrations use synthetic records.
+
+The graph engine demonstration executes actual
+storage operations and direct relationship queries.
+
+It does not parse unrestricted natural language
+or automatically extract facts from PDFs.
+
+## Graph Store Benchmark
+
+```bash
+uv run --offline python benchmarks/benchmark_graph_store.py
+```
+
+Default dataset sizes:
+
+- 100 nodes
+- 500 nodes
+- 1000 nodes
+
+The benchmark measures:
+
+- Graph insertion latency.
+- Triple insertion throughput.
+- Entity lookup latency.
+- Relationship lookup latency.
+- Graph statistics latency.
+- Evidence payload size.
+- Process RSS snapshots.
+- Available system RAM.
+- Query correctness.
+
+Synthetic chain graphs do not represent every
+real-world graph topology.
+
+RSS snapshots include process allocations and
+do not establish peak graph memory usage.
+
+Fixture preparation is excluded from graph
+insertion latency.
+
+The initial implementation uses NetworkX graph
+counts during insertion capacity checks.
+
+Insertion scaling should be measured before
+claiming suitability for large graphs.
+
+## Phase 8.2 Verification
+
+Implementation is ready for local verification.
+
+Measured test counts, execution latencies and
+memory results will be recorded after testing.
+
+No benchmark results are claimed before execution.
+
+## Implementation Roadmap
+
+- [x] 8.1 Graph schemas and storage contract
+- [ ] 8.2 NetworkX graph engine verification
+- [ ] 8.3 Persistent SQLite graph storage
+- [ ] 8.4 Entity and relationship extraction
+- [ ] 8.5 Entity resolution and deduplication
+- [ ] 8.6 Bounded multi-hop traversal
+- [ ] 8.7 Hybrid vector and graph retrieval
+- [ ] 8.8 GraphRAG integration and evaluation
+
+## Current Limitations
+
+- In-memory graph data is volatile.
+- Automatic entity extraction is not implemented.
+- Entity identity resolution is preliminary.
+- Evidence structure does not establish truth.
+- Source verification against PDFs remains pending.
+- Conflicting factual relationships are not resolved.
+- Persistent graph storage is not implemented.
+- Graph corpus synchronization is not implemented.
+- Automatic multi-hop traversal is not implemented.
+- Natural language graph routing is not implemented.
+- GraphRAG is not integrated with the RAG engine.
+- Resource limits do not guarantee a process RAM cap.
+
+## Model Independence
+
+The existing model-independent BYOM architecture
+remains unchanged.
+
+No generative language model is required for graph
+schema operations or graph storage operations.
+
+No additional model weights, GPU, external graph
+database server or paid API tokens are required.

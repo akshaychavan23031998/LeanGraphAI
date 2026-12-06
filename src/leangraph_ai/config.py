@@ -273,3 +273,20 @@ class IntelligentRAGConfig(RAGConfig):
     precise_passages_enabled: bool = True
 
     abstain_on_unresolved_scoped_fact: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class GraphConfig:
+    """Resource limits for local knowledge graph storage."""
+
+    max_nodes: int = 10_000
+
+    max_edges: int = 30_000
+
+    max_aliases_per_node: int = 32
+
+    max_evidence_per_record: int = 64
+
+    max_total_evidence_bytes: int = 64 * 1024 * 1024
+
+    max_description_characters: int = 4096

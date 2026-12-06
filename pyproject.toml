@@ -18,6 +18,7 @@ keywords = [
 
 dependencies = [
     "chromadb==1.5.9",
+    "networkx==3.7",
     "numpy==2.5.5",
     "pypdf==6.21.2",
     "sentence-transformers==5.5.1",
