@@ -1,25 +1,16 @@
 """LeanGraphAI knowledge extraction interfaces."""
-
 from .base import BaseExtractionProvider
-
 from .schemas import (
-    EntityMention,
-    ExtractionConfig,
-    ExtractionMetrics,
-    ExtractionRequest,
-    ExtractionResult,
-    RelationshipCandidate,
-    SourceSpan,
+    EntityMention, ExtractionConfig, ExtractionMetrics, ExtractionRequest,
+    ExtractionResult, RelationshipCandidate, SourceSpan,
 )
-
+from .sentence_splitter import SentenceSplitter
+from .entity_rules import VocabularyEntry
+from .entity_extractor import DeterministicEntityExtractor
 
 __all__ = [
-    "BaseExtractionProvider",
-    "EntityMention",
-    "ExtractionConfig",
-    "ExtractionMetrics",
-    "ExtractionRequest",
-    "ExtractionResult",
-    "RelationshipCandidate",
-    "SourceSpan",
+    'BaseExtractionProvider', 'EntityMention', 'ExtractionConfig',
+    'ExtractionMetrics', 'ExtractionRequest', 'ExtractionResult',
+    'RelationshipCandidate', 'SourceSpan', 'SentenceSplitter',
+    'VocabularyEntry', 'DeterministicEntityExtractor',
 ]
