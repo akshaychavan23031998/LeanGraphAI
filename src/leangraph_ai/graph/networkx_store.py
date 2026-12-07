@@ -1,6 +1,7 @@
 """Thread-safe in-memory knowledge graph storage."""
 
 from dataclasses import replace
+from heapq import nsmallest
 from threading import RLock
 
 import networkx as nx
@@ -964,6 +965,25 @@ class NetworkXGraphStore(BaseGraphStore):
                 result,
                 key=lambda edge: edge.edge_id,
             )
+
+    def bounded_edges(
+        self, entity_id: str, predicate: str | None = None,
+        *, incoming: bool = False, limit: int = 513,
+    ) -> list[GraphEdge]:
+        """Scan adjacency with a bounded heap of existing edge references."""
+        self._validate_adjacency_limit(limit, incoming)
+        validate_text(entity_id, "entity_id")
+        with self._lock:
+            self._ensure_open()
+            if predicate is not None:
+                predicate = self._canonical_predicate(predicate)
+            if entity_id not in self._graph:
+                return []
+            view = self._graph.in_edges if incoming else self._graph.out_edges
+            records = (data["record"] for _, _, _, data in
+                       view(entity_id, keys=True, data=True)
+                       if predicate is None or data["record"].predicate == predicate)
+            return nsmallest(limit, records, key=lambda edge: edge.edge_id)
 
     def remove_edge(
         self,

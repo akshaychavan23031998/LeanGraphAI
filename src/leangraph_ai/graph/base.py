@@ -2,6 +2,8 @@
 
 from abc import ABC, abstractmethod
 
+from leangraph_ai.exceptions import GraphStoreError
+
 from .schemas import (
     GraphEdge,
     GraphNode,
@@ -80,6 +82,27 @@ class BaseGraphStore(ABC):
     ) -> list[GraphEdge]:
         """Retrieve incoming relationships."""
         raise NotImplementedError
+
+    @staticmethod
+    def _validate_adjacency_limit(limit: int, incoming: bool) -> None:
+        if type(limit) is not int or not 1 <= limit <= 50_001:
+            raise GraphStoreError("Adjacency limit must be in [1, 50001].")
+        if type(incoming) is not bool:
+            raise GraphStoreError("incoming must be boolean.")
+
+    def bounded_edges(
+        self, entity_id: str, predicate: str | None = None,
+        *, incoming: bool = False, limit: int = 513,
+    ) -> list[GraphEdge]:
+        """Stable edge-ID prefix; native backends avoid loading all records.
+
+        The compatible fallback may materialize full adjacency for third-party
+        stores. Callers can request one extra edge to detect a budget stop.
+        """
+        self._validate_adjacency_limit(limit, incoming)
+        edges = (self.incoming_edges(entity_id, predicate) if incoming
+                 else self.outgoing_edges(entity_id, predicate))
+        return sorted(edges, key=lambda edge: edge.edge_id)[:limit]
 
     @abstractmethod
     def remove_edge(

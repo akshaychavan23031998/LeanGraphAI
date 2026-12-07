@@ -920,6 +920,7 @@ class SQLiteGraphStore(BaseGraphStore):
         predicate,
         *,
         incoming,
+        limit=None,
     ):
 
         # Column names are selected internally, never
@@ -942,6 +943,9 @@ class SQLiteGraphStore(BaseGraphStore):
             )
 
         sql += " ORDER BY edge_id"
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(limit)
 
         return [
             self._get_edge(db, row["edge_id"])
@@ -981,6 +985,16 @@ class SQLiteGraphStore(BaseGraphStore):
                 predicate,
                 incoming=True,
             )
+
+    def bounded_edges(
+        self, entity_id: str, predicate: str | None = None,
+        *, incoming: bool = False, limit: int = 513,
+    ) -> list[GraphEdge]:
+        """Limit SQL rows before loading edge payloads and evidence."""
+        self._validate_adjacency_limit(limit, incoming)
+        validate_text(entity_id, "entity_id")
+        with self._transaction() as db:
+            return self._find_edges(db, entity_id, predicate, incoming=incoming, limit=limit)
 
     def remove_edge(self, edge_id: str) -> bool:
 
