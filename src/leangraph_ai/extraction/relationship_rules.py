@@ -1,5 +1,4 @@
 """Conservative deterministic relationship rules."""
-
 import re
 from dataclasses import dataclass
 
@@ -14,44 +13,26 @@ class RelationshipRule:
 
 def default_relationship_rules():
     specifications = (
-        ("owned_by", r"owns", True),
-        ("owned_by", r"is\s+owned\s+by", False),
-        ("uses", r"uses", False),
-        ("depends_on", r"depends\s+on", False),
-        ("contains", r"contains", False),
-        ("maintained_by", r"maintains", True),
-        ("maintained_by", r"is\s+maintained\s+by", False),
-        ("supports", r"supports", False),
-        ("requires", r"requires", False),
+        ('owned_by', r'owns', True),
+        ('owned_by', r'is\s+owned\s+by', False),
+        ('owned_by', r'owner\s+is', False),
+        ('uses', r'uses', False),
+        ('depends_on', r'(?:depends|relies)\s+on', False),
+        ('contains', r'contains', False),
+        ('maintained_by', r'maintains', True),
+        ('maintained_by', r'is\s+maintained\s+by', False),
+        ('supports', r'supports', False),
+        ('requires', r'requires', False),
     )
-
-    return tuple(
-        RelationshipRule(
-            predicate=predicate,
-            pattern=re.compile(
-                rf"\s+{pattern}\s+",
-                re.IGNORECASE,
-            ),
-            reverse=reverse,
-        )
-        for predicate, pattern, reverse in specifications
-    )
+    return tuple(RelationshipRule(p, re.compile(rf'\s+{pattern}\s+', re.IGNORECASE), reverse)
+                 for p, pattern, reverse in specifications)
 
 
 _UNSAFE = re.compile(
-    r"\b(?:not|never|no|cannot|may|might|could|"
-    r"should|would|will|possibly|perhaps|"
-    r"allegedly|if|unless|whether|"
-    r"unlikely|previously|formerly)\b",
-    re.IGNORECASE,
-)
+    r'\b(?:not|never|no|cannot|may|might|could|should|would|will|possibly|perhaps|'
+    r'allegedly|if|unless|whether|unlikely|previously|formerly|reportedly|'
+    r'assume|suppose|hypothetical|hypothetically|example|imagine)\b', re.IGNORECASE)
 
 
 def is_supported_statement(text: str) -> bool:
-    """Reject common ambiguous or non-assertive statements."""
-
-    return (
-        text.rstrip().endswith(".")
-        and "?" not in text
-        and _UNSAFE.search(text) is None
-    )
+    return text.rstrip().endswith('.') and '?' not in text and _UNSAFE.search(text) is None

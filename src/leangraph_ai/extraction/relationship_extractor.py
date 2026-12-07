@@ -1,63 +1,61 @@
-"""Extract explicit relationships without model inference."""
-
+"""Extract explicit binary relationships with exact source evidence."""
 import re
 from time import perf_counter
-
-from leangraph_ai.exceptions import GraphStoreError
-
 from .base import BaseExtractionProvider
 from .entity_extractor import DeterministicEntityExtractor
-from .relationship_rules import (
-    default_relationship_rules,
-    is_supported_statement,
-)
-from .schemas import (
-    ExtractionMetrics,
-    ExtractionResult,
-    RelationshipCandidate,
-)
+from .relationship_rules import default_relationship_rules, is_supported_statement
+from .schemas import ExtractionMetrics, ExtractionResult, RelationshipCandidate, SourceSpan
 from .sentence_splitter import SentenceSplitter
 
-
-_PREFIX = re.compile(
-    r"\s*(?:(?:the|a|an|project)\s+)?",
-    re.IGNORECASE,
-)
-
-_SUFFIX = re.compile(
-    r"\s*(?:(?:collection|embedding\s+model|model|project)"
-    r"\s*)?\.\s*",
-    re.IGNORECASE,
-)
-
-_ARTICLE = re.compile(
-    r"\s+(?:the|a|an)\s*$",
-    re.IGNORECASE,
-)
+_PREFIX = re.compile(r'\s*(?:(?:the|a|an|project)\s+)?', re.IGNORECASE)
+_ARTICLE = re.compile(r'\s+(?:the|a|an)\s*$', re.IGNORECASE)
+_MODIFIERS = {
+    'collection': r'collection',
+    'model': r'(?:embedding\s+model|model|encoder|embeddings)',
+    'project': r'project',
+    'database': r'database',
+}
+_SCOPE = re.compile(r'In\s+Project\s+[A-Z][\w-]*(?:\s+[A-Z][\w-]*){0,2},\s*')
 
 
-class DeterministicRelationshipExtractor(
-    BaseExtractionProvider
-):
-    """Extract explicit single-sentence binary relationships."""
+def _clauses(sentence, text):
+    """Keep semicolon boundaries; never turn an unterminated sentence into a fact."""
+    statement = sentence.extract(text)
+    if not is_supported_statement(statement):
+        return
+    start = sentence.start
+    for end in [sentence.start + m.end() for m in re.finditer(';', statement)] + [sentence.end]:
+        left = start
+        while left < end and text[left].isspace():
+            left += 1
+        if left < end:
+            yield SourceSpan(left, end)
+        start = end
 
-    def __init__(
-        self,
-        vocabulary=(),
-        *,
-        use_default_rules=True,
-    ):
-        self._entities = DeterministicEntityExtractor(
-            vocabulary,
-            use_default_rules=use_default_rules,
-        )
 
+def _strip_subject_modifier(bridge, entity_type):
+    modifier = _MODIFIERS.get(entity_type)
+    if modifier:
+        bridge = re.sub(rf'^\s+{modifier}(?=\s)', ' ', bridge, count=1, flags=re.IGNORECASE)
+    return _ARTICLE.sub(' ', bridge)
+
+
+def _valid_suffix(suffix, entity_type):
+    modifier = _MODIFIERS.get(entity_type)
+    optional = rf'(?:\s+{modifier})?' if modifier else ''
+    # Narrow qualifier: does not resolve an implicit subject or object.
+    return re.fullmatch(optional + r'(?:\s+for\s+this\s+fictional\s+project)?\s*[.;]\s*', suffix, re.IGNORECASE) is not None
+
+
+class DeterministicRelationshipExtractor(BaseExtractionProvider):
+    def __init__(self, vocabulary=(), *, use_default_rules=True):
+        self._entities = DeterministicEntityExtractor(vocabulary, use_default_rules=use_default_rules)
         self._splitter = SentenceSplitter()
         self._rules = default_relationship_rules()
 
     @property
     def name(self):
-        return "deterministic-relationships"
+        return 'deterministic-relationships'
 
     @property
     def requires_llm(self):
@@ -65,151 +63,49 @@ class DeterministicRelationshipExtractor(
 
     def _extract(self, request):
         started = perf_counter()
-
         entity_result = self._entities.extract(request)
         entities = entity_result.entities
         text = request.chunk.text
-
         relationships = []
         seen = set()
         warnings = list(entity_result.warnings)
-
-        limit = request.config.max_relationships_per_chunk
-
         for sentence in self._splitter.split(text):
-            statement = sentence.extract(text)
-
-            if not is_supported_statement(statement):
-                continue
-
-            if (
-                sentence.length
-                > request.config.max_evidence_characters
-            ):
-                continue
-
-            mentions = sorted(
-                (
-                    entity
-                    for entity in entities
-                    if sentence.contains(entity.span)
-                ),
-                key=lambda entity: entity.span.start,
-            )
-
-            # Only accept explicit binary statements.
-            # Coordination and coreference are future work.
-            if len(mentions) != 2:
-                continue
-
-            left, right = mentions
-
-            prefix = text[
-                sentence.start:left.span.start
-            ]
-
-            suffix = text[
-                right.span.end:sentence.end
-            ]
-
-            if not _PREFIX.fullmatch(prefix):
-                continue
-
-            if not _SUFFIX.fullmatch(suffix):
-                continue
-
-            bridge = text[
-                left.span.end:right.span.start
-            ]
-
-            bridge = _ARTICLE.sub(" ", bridge)
-
-            for rule in self._rules:
-                if not rule.pattern.fullmatch(bridge):
+            for clause in _clauses(sentence, text):
+                if clause.length > request.config.max_evidence_characters:
                     continue
-
-                subject, object_ = (
-                    (right, left)
-                    if rule.reverse
-                    else (left, right)
-                )
-
-                if rule.predicate in (
-                    "owned_by",
-                    "maintained_by",
-                ):
-                    if object_.entity_type not in (
-                        "person",
-                        "organization",
-                    ):
+                # An explicit project scope is not an endpoint. Retain it in evidence.
+                scope = _SCOPE.match(clause.extract(text))
+                body_start = clause.start + (scope.end() if scope else 0)
+                mentions = sorted((e for e in entities if clause.contains(e.span) and e.span.start >= body_start), key=lambda e: e.span.start)
+                if len(mentions) != 2:
+                    continue
+                left, right = mentions
+                if not _PREFIX.fullmatch(text[body_start:left.span.start]):
+                    continue
+                if not _valid_suffix(text[right.span.end:clause.end], right.entity_type):
+                    continue
+                bridge = _strip_subject_modifier(text[left.span.end:right.span.start], left.entity_type)
+                for rule in self._rules:
+                    if not rule.pattern.fullmatch(bridge):
                         continue
+                    subject, object_ = (right, left) if rule.reverse else (left, right)
+                    if rule.predicate in ('owned_by', 'maintained_by') and object_.entity_type not in ('person', 'organization'):
+                        continue
+                    candidate = RelationshipCandidate.create(request, subject, rule.predicate, object_, clause,
+                        confidence=min(rule.confidence, subject.confidence, object_.confidence), citation_id=f'E{len(relationships)+1}')
+                    if candidate.relationship_id in seen:
+                        continue
+                    if len(relationships) >= request.config.max_relationships_per_chunk:
+                        warnings.append('Relationship limit reached; additional candidates omitted.')
+                        return self._build_result(request, entities, relationships, warnings, started)
+                    relationships.append(candidate)
+                    seen.add(candidate.relationship_id)
+                    break
+        return self._build_result(request, entities, relationships, warnings, started)
 
-                candidate = RelationshipCandidate.create(
-                    request=request,
-                    subject=subject,
-                    predicate=rule.predicate,
-                    object=object_,
-                    evidence_span=sentence,
-                    confidence=min(
-                        rule.confidence,
-                        subject.confidence,
-                        object_.confidence,
-                    ),
-                    citation_id=(
-                        f"E{len(relationships) + 1}"
-                    ),
-                )
-
-                if candidate.relationship_id in seen:
-                    continue
-
-                if len(relationships) >= limit:
-                    warnings.append(
-                        "Relationship limit reached; "
-                        "additional candidates omitted."
-                    )
-
-                    return self._build_result(
-                        request,
-                        entities,
-                        relationships,
-                        warnings,
-                        started,
-                    )
-
-                relationships.append(candidate)
-                seen.add(candidate.relationship_id)
-
-                break
-
-        return self._build_result(
-            request,
-            entities,
-            relationships,
-            warnings,
-            started,
-        )
-
-    def _build_result(
-        self,
-        request,
-        entities,
-        relationships,
-        warnings,
-        started,
-    ):
-        return ExtractionResult(
-            request=request,
-            provider=self.name,
-            entities=entities,
-            relationships=tuple(relationships),
-            warnings=tuple(warnings),
-            metrics=ExtractionMetrics(
-                execution_time_ms=(
-                    perf_counter() - started
-                ) * 1000,
-            ),
-        )
+    def _build_result(self, request, entities, relationships, warnings, started):
+        return ExtractionResult(request=request, provider=self.name, entities=entities, relationships=tuple(relationships),
+            warnings=tuple(warnings), metrics=ExtractionMetrics(execution_time_ms=(perf_counter()-started)*1000))
 
     def close(self):
         self._entities.close()
