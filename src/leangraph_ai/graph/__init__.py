@@ -3,6 +3,7 @@
 from .base import BaseGraphStore
 
 from .networkx_store import NetworkXGraphStore
+from .sqlite_store import SQLiteGraphStore
 
 from .schemas import (
     EntityType,
@@ -20,6 +21,7 @@ from .schemas import (
 __all__ = [
     "BaseGraphStore",
     "NetworkXGraphStore",
+    "SQLiteGraphStore",
     "EntityType",
     "GraphEdge",
     "GraphEvidence",
