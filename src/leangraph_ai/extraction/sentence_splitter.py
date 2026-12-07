@@ -1,6 +1,7 @@
 """Conservative sentence segmentation retaining exact source offsets."""
 import re
 from .schemas import SourceSpan
+from .heading_rules import heading_ranges
 
 
 class SentenceSplitter:
@@ -23,13 +24,27 @@ class SentenceSplitter:
             if left < right:
                 spans.append(SourceSpan(left, right))
 
-        for match in self._boundary.finditer(text):
-            if match.group().startswith('\n'):
-                emit(start, match.start())
-            else:
-                if match.group() == '.' and self._abbreviation.search(text[max(start, match.end()-20):match.end()]):
-                    continue
-                emit(start, match.end())
-            start = match.end()
-        emit(start, len(text))
+        # Process text regions independently; keep headings as separate spans.
+        # The original source and every offset remain unchanged.
+        regions = []
+        cursor = 0
+        for left, right in heading_ranges(text):
+            regions.append((cursor, left, False))
+            regions.append((left, right, True))
+            cursor = right
+        regions.append((cursor, len(text), False))
+        for left, right, heading in regions:
+            start = left
+            if heading:
+                emit(left, right)
+                continue
+            for match in self._boundary.finditer(text, left, right):
+                if match.group().startswith('\n'):
+                    emit(start, match.start())
+                else:
+                    if match.group() == '.' and self._abbreviation.search(text[max(start, match.end()-20):match.end()]):
+                        continue
+                    emit(start, match.end())
+                start = match.end()
+            emit(start, right)
         return tuple(spans)

@@ -47,6 +47,8 @@ def clause_reason(clause, text, result):
     """Mirror current matching gates for diagnosis, not a second extractor."""
     if clause.length > result.request.config.max_evidence_characters:
         return 'evidence_limit'
+    if any(rel.evidence_span == clause for rel in result.relationships):
+        return 'emitted'
     scope = _SCOPE.match(clause.extract(text))
     body_start = clause.start + (scope.end() if scope else 0)
     mentions = mentions_for(clause, result.entities, body_start)

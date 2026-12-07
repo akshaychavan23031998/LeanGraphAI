@@ -3,7 +3,9 @@ import re
 from time import perf_counter
 from .base import BaseExtractionProvider
 from .entity_extractor import DeterministicEntityExtractor
-from .relationship_rules import default_relationship_rules, is_supported_statement
+from .relationship_rules import (
+    DOCUMENT_REFERENCE, default_relationship_rules, is_supported_statement,
+)
 from .schemas import ExtractionMetrics, ExtractionResult, RelationshipCandidate, SourceSpan
 from .sentence_splitter import SentenceSplitter
 
@@ -44,6 +46,7 @@ def _valid_suffix(suffix, entity_type):
     modifier = _MODIFIERS.get(entity_type)
     optional = rf'(?:\s+{modifier})?' if modifier else ''
     # Narrow qualifier: does not resolve an implicit subject or object.
+    suffix = DOCUMENT_REFERENCE.sub("", suffix, count=1)
     return re.fullmatch(optional + r'(?:\s+for\s+this\s+fictional\s+project)?\s*[.;]\s*', suffix, re.IGNORECASE) is not None
 
 
@@ -77,22 +80,42 @@ class DeterministicRelationshipExtractor(BaseExtractionProvider):
                 scope = _SCOPE.match(clause.extract(text))
                 body_start = clause.start + (scope.end() if scope else 0)
                 mentions = sorted((e for e in entities if clause.contains(e.span) and e.span.start >= body_start), key=lambda e: e.span.start)
-                if len(mentions) != 2:
-                    continue
-                left, right = mentions
-                if not _PREFIX.fullmatch(text[body_start:left.span.start]):
-                    continue
-                if not _valid_suffix(text[right.span.end:clause.end], right.entity_type):
-                    continue
-                bridge = _strip_subject_modifier(text[left.span.end:right.span.start], left.entity_type)
-                for rule in self._rules:
-                    if not rule.pattern.fullmatch(bridge):
+                matches = []
+                if len(mentions) == 3:
+                    # Only a complete explicit named collection-use clause.
+                    # Do not resolve pronouns or infer unnamed owners.
+                    actor, collection, owner = mentions
+                    if (
+                        actor.entity_type in ('project', 'component', 'organization')
+                        and collection.entity_type == 'collection'
+                        and owner.entity_type in ('person', 'organization')
+                        and _PREFIX.fullmatch(text[body_start:actor.span.start])
+                        and re.fullmatch(r'\s+uses\s+(?:the\s+|a\s+|an\s+)?',
+                                         text[actor.span.end:collection.span.start], re.IGNORECASE)
+                        and re.fullmatch(r'\s+collection\s+owned\s+by\s+',
+                                         text[collection.span.end:owner.span.start], re.IGNORECASE)
+                        and re.fullmatch(r'\s*[.;]\s*', text[owner.span.end:clause.end])
+                    ):
+                        matches.extend(((actor, 'uses', collection, 0.90),
+                                        (collection, 'owned_by', owner, 0.90)))
+                elif len(mentions) == 2:
+                    left, right = mentions
+                    if not _PREFIX.fullmatch(text[body_start:left.span.start]):
                         continue
-                    subject, object_ = (right, left) if rule.reverse else (left, right)
-                    if rule.predicate in ('owned_by', 'maintained_by') and object_.entity_type not in ('person', 'organization'):
+                    if not _valid_suffix(text[right.span.end:clause.end], right.entity_type):
                         continue
-                    candidate = RelationshipCandidate.create(request, subject, rule.predicate, object_, clause,
-                        confidence=min(rule.confidence, subject.confidence, object_.confidence), citation_id=f'E{len(relationships)+1}')
+                    bridge = _strip_subject_modifier(text[left.span.end:right.span.start], left.entity_type)
+                    for rule in self._rules:
+                        if not rule.pattern.fullmatch(bridge):
+                            continue
+                        subject, object_ = (right, left) if rule.reverse else (left, right)
+                        if rule.predicate in ('owned_by', 'maintained_by') and object_.entity_type not in ('person', 'organization'):
+                            continue
+                        matches.append((subject, rule.predicate, object_, rule.confidence))
+                        break
+                for subject, predicate, object_, confidence in matches:
+                    candidate = RelationshipCandidate.create(request, subject, predicate, object_, clause,
+                        confidence=min(confidence, subject.confidence, object_.confidence), citation_id=f'E{len(relationships)+1}')
                     if candidate.relationship_id in seen:
                         continue
                     if len(relationships) >= request.config.max_relationships_per_chunk:
@@ -100,7 +123,6 @@ class DeterministicRelationshipExtractor(BaseExtractionProvider):
                         return self._build_result(request, entities, relationships, warnings, started)
                     relationships.append(candidate)
                     seen.add(candidate.relationship_id)
-                    break
         return self._build_result(request, entities, relationships, warnings, started)
 
     def _build_result(self, request, entities, relationships, warnings, started):

@@ -36,3 +36,10 @@ _UNSAFE = re.compile(
 
 def is_supported_statement(text: str) -> bool:
     return text.rstrip().endswith('.') and '?' not in text and _UNSAFE.search(text) is None
+
+
+# Case-sensitive title words after a fixed reference phrase. No arbitrary tail.
+DOCUMENT_REFERENCE = re.compile(
+    r"\s+(?i:described\s+in)\s+[A-Z][A-Za-z0-9-]*"
+    r"(?:\s+[A-Z][A-Za-z0-9-]*){0,5}(?=\s*[.;]\s*$)"
+)
