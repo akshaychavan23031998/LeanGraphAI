@@ -54,6 +54,7 @@ class ResolutionRequest:
         if len(self.candidates) > self.config.max_candidates:
             raise GraphStoreError("Candidate limit exceeded; do not truncate silently.")
         seen = set()
+        candidate_characters = 0
         for node in self.candidates:
             if not isinstance(node, GraphNode):
                 raise GraphStoreError("Expected GraphNode candidate.")
@@ -61,6 +62,11 @@ class ResolutionRequest:
                 raise GraphStoreError("Cross-namespace candidate.")
             if node.entity_type != self.mention.entity_type:
                 raise GraphStoreError("Candidate type mismatch.")
+            if len(node.aliases) > 64:
+                raise GraphStoreError("Resolution candidate alias limit exceeds 64.")
+            candidate_characters += len(node.name) + sum(map(len, node.aliases))
+            if candidate_characters > 262_144:
+                raise GraphStoreError("Resolution candidate name character budget exceeded.")
             if node.entity_id in seen:
                 raise GraphStoreError("Duplicate candidate identity.")
             seen.add(node.entity_id)

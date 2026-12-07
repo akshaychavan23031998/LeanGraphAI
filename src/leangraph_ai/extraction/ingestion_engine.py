@@ -97,11 +97,7 @@ class GraphIngestionEngine:
             warnings.extend(f"{request.chunk.id}: {w}" for w in result.warnings)
             mention_nodes = {}
             for mention in result.entities:
-                node = GraphNode.create(
-                    name=normalize_name(mention.text), entity_type=mention.entity_type,
-                    namespace=cfg.namespace,
-                    evidence=(request.build_evidence(mention.span),),
-                )
+                node = self._node_for_mention(request, mention)
                 mention_nodes[mention.mention_id] = node
                 nodes.append(node)
             for candidate in result.relationships:
@@ -110,6 +106,7 @@ class GraphIngestionEngine:
                 edge = GraphEdge.create(subject, candidate.predicate, object_,
                                         (candidate.evidence,), candidate.confidence)
                 triples.append(GraphTriple(subject, edge, object_))
+        self._validate_plan(nodes, triples, warnings)
         before = self.graph_store.stats()
         # A document-level failure can leave earlier writes committed. Retrying
         # the same unchanged source is idempotent with the supplied backends.
@@ -126,3 +123,12 @@ class GraphIngestionEngine:
             before=before, after=self.graph_store.stats(),
             execution_time_ms=(perf_counter()-started)*1000, warnings=tuple(warnings),
         )
+
+    def _node_for_mention(self, request, mention):
+        return GraphNode.create(
+            name=normalize_name(mention.text), entity_type=mention.entity_type,
+            namespace=request.namespace, evidence=(request.build_evidence(mention.span),),
+        )
+
+    def _validate_plan(self, nodes, triples, warnings):
+        """Optional pre-write validation hook; legacy behavior unchanged."""
