@@ -18,12 +18,17 @@ keywords = [
 
 dependencies = [
     "chromadb==1.5.9",
+    "fastapi>=0.165.2",
     "networkx==3.7",
     "numpy==2.5.5",
+    "psutil>=7.2.2",
+    "pydantic>=2.14.4",
     "pypdf==6.21.2",
+    "python-multipart>=0.0.34",
     "sentence-transformers==5.5.1",
     "torch==2.15.0",
     "transformers==5.5.4",
+    "uvicorn>=0.55.0",
 ]
 
 [project.urls]
@@ -48,6 +53,6 @@ target-version = "py312"
 
 [dependency-groups]
 dev = [
-    "psutil>=7.2.2",
+    "httpx>=0.29.0",
     "pytest>=9.2.0",
 ]
