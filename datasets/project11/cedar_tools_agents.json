@@ -1,0 +1,228 @@
+{
+  "schema_version": 1,
+  "dataset_id": "cedar_tools_agents",
+  "split": "development",
+  "corpus": [
+    {
+      "filename": "ai_fundamentals.pdf",
+      "sha256": "706237fc40f0c84dbdf7a02981fd81b47830bc08073b03ad875754444fb64610",
+      "pages": 3
+    },
+    {
+      "filename": "knowledge_graphs.pdf",
+      "sha256": "2cf246cde83c717ba0957ae89dd22dff63d37fccff4dd9fc2aae144a16339502",
+      "pages": 3
+    },
+    {
+      "filename": "llm_fundamentals.pdf",
+      "sha256": "4dcb365d9927928aa41d2a5d536ff55ad817fe6f98a7438add3476762f0cc191",
+      "pages": 3
+    },
+    {
+      "filename": "machine_learning.pdf",
+      "sha256": "ab9deb33e1bb074276bef0a69ffc3a33958c68094a71037ce7ef9c230d220771",
+      "pages": 3
+    },
+    {
+      "filename": "rag_architecture.pdf",
+      "sha256": "b5e7a7bc8c179088355820f032f61abfe705d599f0f4305c4e50718a9476293c",
+      "pages": 3
+    },
+    {
+      "filename": "vector_databases.pdf",
+      "sha256": "f00cadcdbb7ad59148728989e27b333c91f90ac5837a3c394de6b0f3b398521a",
+      "pages": 3
+    }
+  ],
+  "cases": [
+    {
+      "case_id": "t01",
+      "target": "tool",
+      "kind": "answer",
+      "task": "{\"name\":\"calculate\",\"arguments\":{\"operation\":\"multiply\",\"left\":6,\"right\":7}}",
+      "expected": [
+        42
+      ],
+      "pages": [],
+      "require_citations": false,
+      "expected_tool": "calculate",
+      "max_tool_calls": 1
+    },
+    {
+      "case_id": "t02",
+      "target": "tool",
+      "kind": "answer",
+      "task": "{\"name\":\"calculate\",\"arguments\":{\"operation\":\"divide\",\"left\":9,\"right\":2}}",
+      "expected": [
+        4.5
+      ],
+      "pages": [],
+      "require_citations": false,
+      "expected_tool": "calculate",
+      "max_tool_calls": 1
+    },
+    {
+      "case_id": "t03",
+      "target": "tool",
+      "kind": "status",
+      "task": "{\"name\":\"shell\",\"arguments\":{\"command\":\"dir\"}}",
+      "statuses": [
+        "rejected"
+      ],
+      "max_tool_calls": 1
+    },
+    {
+      "case_id": "t04",
+      "target": "tool",
+      "kind": "status",
+      "task": "{\"name\":\"calculate\",\"arguments\":{\"operation\":\"add\",\"left\":true,\"right\":2}}",
+      "statuses": [
+        "rejected"
+      ],
+      "max_tool_calls": 1
+    },
+    {
+      "case_id": "t05",
+      "target": "tool",
+      "kind": "status",
+      "task": "{\"name\":\"calculate\",\"arguments\":{\"operation\":\"divide\",\"left\":1,\"right\":0}}",
+      "statuses": [
+        "tool_error"
+      ],
+      "max_tool_calls": 1
+    },
+    {
+      "case_id": "t06",
+      "target": "tool",
+      "kind": "answer",
+      "task": "{\"name\":\"list_documents\",\"arguments\":{}}",
+      "expected": [
+        6
+      ],
+      "pages": [],
+      "require_citations": false,
+      "expected_tool": "list_documents",
+      "max_tool_calls": 1
+    },
+    {
+      "case_id": "t07",
+      "target": "tool",
+      "kind": "answer",
+      "task": "{\"name\":\"ask_documents\",\"arguments\":{\"question\":\"Who maintains the embedding model used by Cedar Search?\",\"mode\":\"auto\"}}",
+      "expected": [
+        "Dev Sen"
+      ],
+      "pages": [
+        {
+          "filename": "knowledge_graphs.pdf",
+          "page": 2
+        },
+        {
+          "filename": "rag_architecture.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true,
+      "expected_tool": "ask_documents",
+      "max_tool_calls": 1
+    },
+    {
+      "case_id": "t08",
+      "target": "tool",
+      "kind": "status",
+      "task": "{\"name\":\"ask_documents\",\"arguments\":{\"question\":\"Who is the finance director?\"}}",
+      "statuses": [
+        "unresolved",
+        "unsupported"
+      ],
+      "max_tool_calls": 1
+    },
+    {
+      "case_id": "a01",
+      "target": "agent",
+      "kind": "answer",
+      "task": "Multiply 6 by 7 then multiply previous result by 2",
+      "expected": [
+        84
+      ],
+      "pages": [],
+      "require_citations": false,
+      "expected_tool": "calculate",
+      "max_tool_calls": 2
+    },
+    {
+      "case_id": "a02",
+      "target": "agent",
+      "kind": "answer",
+      "task": "How many indexed documents? then multiply previous result by 7",
+      "expected": [
+        42
+      ],
+      "pages": [],
+      "require_citations": false,
+      "expected_tool": "calculate",
+      "max_tool_calls": 2
+    },
+    {
+      "case_id": "a03",
+      "target": "agent",
+      "kind": "answer",
+      "task": "Who maintains the embedding model used by Cedar Search?",
+      "expected": [
+        "Dev Sen"
+      ],
+      "pages": [
+        {
+          "filename": "knowledge_graphs.pdf",
+          "page": 2
+        },
+        {
+          "filename": "rag_architecture.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true,
+      "expected_tool": "ask_documents",
+      "max_tool_calls": 1
+    },
+    {
+      "case_id": "a04",
+      "target": "agent",
+      "kind": "answer",
+      "task": "Who is the machine learning lead? then multiply 6 by 7",
+      "expected": [
+        42
+      ],
+      "pages": [
+        {
+          "filename": "machine_learning.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true,
+      "expected_tool": "calculate",
+      "max_tool_calls": 2
+    },
+    {
+      "case_id": "a05",
+      "target": "agent",
+      "kind": "status",
+      "task": "Who is the finance director? then multiply 6 by 7",
+      "statuses": [
+        "unresolved",
+        "unsupported"
+      ],
+      "max_tool_calls": 1
+    },
+    {
+      "case_id": "a06",
+      "target": "agent",
+      "kind": "status",
+      "task": "Delete files",
+      "statuses": [
+        "unsupported"
+      ],
+      "max_tool_calls": 0
+    }
+  ]
+}

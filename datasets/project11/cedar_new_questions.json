@@ -1,0 +1,215 @@
+{
+  "schema_version": 1,
+  "dataset_id": "cedar_new_questions",
+  "split": "new_questions",
+  "corpus": [
+    {
+      "filename": "ai_fundamentals.pdf",
+      "sha256": "706237fc40f0c84dbdf7a02981fd81b47830bc08073b03ad875754444fb64610",
+      "pages": 3
+    },
+    {
+      "filename": "knowledge_graphs.pdf",
+      "sha256": "2cf246cde83c717ba0957ae89dd22dff63d37fccff4dd9fc2aae144a16339502",
+      "pages": 3
+    },
+    {
+      "filename": "llm_fundamentals.pdf",
+      "sha256": "4dcb365d9927928aa41d2a5d536ff55ad817fe6f98a7438add3476762f0cc191",
+      "pages": 3
+    },
+    {
+      "filename": "machine_learning.pdf",
+      "sha256": "ab9deb33e1bb074276bef0a69ffc3a33958c68094a71037ce7ef9c230d220771",
+      "pages": 3
+    },
+    {
+      "filename": "rag_architecture.pdf",
+      "sha256": "b5e7a7bc8c179088355820f032f61abfe705d599f0f4305c4e50718a9476293c",
+      "pages": 3
+    },
+    {
+      "filename": "vector_databases.pdf",
+      "sha256": "f00cadcdbb7ad59148728989e27b333c91f90ac5837a3c394de6b0f3b398521a",
+      "pages": 3
+    }
+  ],
+  "cases": [
+    {
+      "case_id": "n01",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who owns evaluation set?",
+      "expected": [
+        "Dev Sen"
+      ],
+      "pages": [
+        {
+          "filename": "machine_learning.pdf",
+          "page": 3
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "n02",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who owns context assembly?",
+      "expected": [
+        "Arjun Mehta"
+      ],
+      "pages": [
+        {
+          "filename": "llm_fundamentals.pdf",
+          "page": 3
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "n03",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who owns abstention policy?",
+      "expected": [
+        "Mira Rao"
+      ],
+      "pages": [
+        {
+          "filename": "llm_fundamentals.pdf",
+          "page": 3
+        },
+        {
+          "filename": "ai_fundamentals.pdf",
+          "page": 3
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "n04",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who maintains Cedar model roles?",
+      "expected": [
+        "Neha Iyer"
+      ],
+      "pages": [
+        {
+          "filename": "llm_fundamentals.pdf",
+          "page": 3
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "n05",
+      "target": "rag",
+      "kind": "answer",
+      "task": "What is the cache TTL in seconds?",
+      "expected": [
+        "3600"
+      ],
+      "pages": [
+        {
+          "filename": "rag_architecture.pdf",
+          "page": 3
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "n06",
+      "target": "rag",
+      "kind": "answer",
+      "task": "What is the maximum sequence budget of Cedar-Mini?",
+      "expected": [
+        "256"
+      ],
+      "pages": [
+        {
+          "filename": "machine_learning.pdf",
+          "page": 2
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "n07",
+      "target": "rag",
+      "kind": "answer",
+      "task": "What is the fictional context window in tokens?",
+      "expected": [
+        "4096"
+      ],
+      "pages": [
+        {
+          "filename": "llm_fundamentals.pdf",
+          "page": 2
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "n08",
+      "target": "rag",
+      "kind": "answer",
+      "task": "What is the chunk overlap in tokens?",
+      "expected": [
+        "40"
+      ],
+      "pages": [
+        {
+          "filename": "machine_learning.pdf",
+          "page": 2
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "n09",
+      "target": "rag",
+      "kind": "retrieval",
+      "task": "How is the validation set different from the held-out test set?",
+      "pages": [
+        {
+          "filename": "machine_learning.pdf",
+          "page": 3
+        }
+      ]
+    },
+    {
+      "case_id": "n10",
+      "target": "rag",
+      "kind": "retrieval",
+      "task": "Explain why an absent graph edge does not prove no relationship exists.",
+      "pages": [
+        {
+          "filename": "knowledge_graphs.pdf",
+          "page": 1
+        }
+      ]
+    },
+    {
+      "case_id": "n11",
+      "target": "rag",
+      "kind": "status",
+      "task": "What is the phone number of the storage owner?",
+      "statuses": [
+        "unresolved",
+        "unsupported"
+      ]
+    },
+    {
+      "case_id": "n12",
+      "target": "rag",
+      "kind": "status",
+      "task": "Who owns Cedar-Unknown?",
+      "statuses": [
+        "unresolved",
+        "unsupported"
+      ]
+    }
+  ]
+}

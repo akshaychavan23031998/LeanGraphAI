@@ -1,0 +1,424 @@
+{
+  "schema_version": 1,
+  "dataset_id": "cedar_development",
+  "split": "development",
+  "corpus": [
+    {
+      "filename": "ai_fundamentals.pdf",
+      "sha256": "706237fc40f0c84dbdf7a02981fd81b47830bc08073b03ad875754444fb64610",
+      "pages": 3
+    },
+    {
+      "filename": "knowledge_graphs.pdf",
+      "sha256": "2cf246cde83c717ba0957ae89dd22dff63d37fccff4dd9fc2aae144a16339502",
+      "pages": 3
+    },
+    {
+      "filename": "llm_fundamentals.pdf",
+      "sha256": "4dcb365d9927928aa41d2a5d536ff55ad817fe6f98a7438add3476762f0cc191",
+      "pages": 3
+    },
+    {
+      "filename": "machine_learning.pdf",
+      "sha256": "ab9deb33e1bb074276bef0a69ffc3a33958c68094a71037ce7ef9c230d220771",
+      "pages": 3
+    },
+    {
+      "filename": "rag_architecture.pdf",
+      "sha256": "b5e7a7bc8c179088355820f032f61abfe705d599f0f4305c4e50718a9476293c",
+      "pages": 3
+    },
+    {
+      "filename": "vector_databases.pdf",
+      "sha256": "f00cadcdbb7ad59148728989e27b333c91f90ac5837a3c394de6b0f3b398521a",
+      "pages": 3
+    }
+  ],
+  "cases": [
+    {
+      "case_id": "d01",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who owns Cedar Search?",
+      "expected": [
+        "Mira Rao"
+      ],
+      "pages": [
+        {
+          "filename": "knowledge_graphs.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "d02",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who owns the pipeline in Cedar Search?",
+      "expected": [
+        "Arjun Mehta"
+      ],
+      "pages": [
+        {
+          "filename": "knowledge_graphs.pdf",
+          "page": 1
+        },
+        {
+          "filename": "knowledge_graphs.pdf",
+          "page": 2
+        },
+        {
+          "filename": "rag_architecture.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "d03",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who owns the collection used by Cedar Search?",
+      "expected": [
+        "Lina Bose"
+      ],
+      "pages": [
+        {
+          "filename": "knowledge_graphs.pdf",
+          "page": 1
+        },
+        {
+          "filename": "knowledge_graphs.pdf",
+          "page": 2
+        },
+        {
+          "filename": "rag_architecture.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "d04",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who maintains the embedding model used by Cedar Search?",
+      "expected": [
+        "Dev Sen"
+      ],
+      "pages": [
+        {
+          "filename": "knowledge_graphs.pdf",
+          "page": 2
+        },
+        {
+          "filename": "rag_architecture.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "d05",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who owns the collection used by Project Cedar?",
+      "expected": [
+        "Lina Bose"
+      ],
+      "pages": [
+        {
+          "filename": "rag_architecture.pdf",
+          "page": 1
+        },
+        {
+          "filename": "knowledge_graphs.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "d06",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who owns the collection used by RAG pipeline?",
+      "expected": [
+        "Lina Bose"
+      ],
+      "pages": [
+        {
+          "filename": "knowledge_graphs.pdf",
+          "page": 1
+        },
+        {
+          "filename": "knowledge_graphs.pdf",
+          "page": 2
+        },
+        {
+          "filename": "rag_architecture.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "d07",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who maintains the embedding model used by RAG pipeline?",
+      "expected": [
+        "Dev Sen"
+      ],
+      "pages": [
+        {
+          "filename": "knowledge_graphs.pdf",
+          "page": 2
+        },
+        {
+          "filename": "rag_architecture.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "d08",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who owns model runtime?",
+      "expected": [
+        "Neha Iyer"
+      ],
+      "pages": [
+        {
+          "filename": "knowledge_graphs.pdf",
+          "page": 1
+        },
+        {
+          "filename": "llm_fundamentals.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "d09",
+      "target": "rag",
+      "kind": "answer",
+      "task": "What embedding model does RAG pipeline use?",
+      "expected": [
+        "Cedar-Mini"
+      ],
+      "pages": [
+        {
+          "filename": "rag_architecture.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "d10",
+      "target": "rag",
+      "kind": "answer",
+      "task": "What embedding model does cedar_manuals use?",
+      "expected": [
+        "Cedar-Mini"
+      ],
+      "pages": [
+        {
+          "filename": "knowledge_graphs.pdf",
+          "page": 2
+        },
+        {
+          "filename": "vector_databases.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "d11",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who maintains Cedar-Mini?",
+      "expected": [
+        "Dev Sen"
+      ],
+      "pages": [
+        {
+          "filename": "knowledge_graphs.pdf",
+          "page": 2
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "d12",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who is the project owner?",
+      "expected": [
+        "Mira Rao"
+      ],
+      "pages": [
+        {
+          "filename": "ai_fundamentals.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "d13",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who is the storage owner?",
+      "expected": [
+        "Lina Bose"
+      ],
+      "pages": [
+        {
+          "filename": "vector_databases.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "d14",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who is the model runtime owner?",
+      "expected": [
+        "Neha Iyer"
+      ],
+      "pages": [
+        {
+          "filename": "llm_fundamentals.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "d15",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who is the RAG pipeline owner?",
+      "expected": [
+        "Arjun Mehta"
+      ],
+      "pages": [
+        {
+          "filename": "rag_architecture.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "d16",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who is the machine learning lead?",
+      "expected": [
+        "Dev Sen"
+      ],
+      "pages": [
+        {
+          "filename": "machine_learning.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "d17",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who is the fictional graph owner?",
+      "expected": [
+        "Arjun Mehta"
+      ],
+      "pages": [
+        {
+          "filename": "knowledge_graphs.pdf",
+          "page": 3
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "d18",
+      "target": "rag",
+      "kind": "status",
+      "task": "What is the annual revenue of Project Cedar?",
+      "statuses": [
+        "unresolved",
+        "unsupported"
+      ]
+    },
+    {
+      "case_id": "d19",
+      "target": "rag",
+      "kind": "status",
+      "task": "Who is the finance director?",
+      "statuses": [
+        "unresolved",
+        "unsupported"
+      ]
+    },
+    {
+      "case_id": "d20",
+      "target": "rag",
+      "kind": "status",
+      "task": "Who maintains Cedar-Fast?",
+      "statuses": [
+        "unresolved",
+        "unsupported"
+      ]
+    },
+    {
+      "case_id": "d21",
+      "target": "rag",
+      "kind": "status",
+      "task": "Who owns Project Cedar?",
+      "statuses": [
+        "unresolved",
+        "unsupported",
+        "ambiguous"
+      ]
+    },
+    {
+      "case_id": "d22",
+      "target": "rag",
+      "kind": "retrieval",
+      "task": "Explain the difference between an embedding encoder and a generative model.",
+      "pages": [
+        {
+          "filename": "llm_fundamentals.pdf",
+          "page": 1
+        }
+      ]
+    },
+    {
+      "case_id": "d23",
+      "target": "rag",
+      "kind": "retrieval",
+      "task": "Find passages about invalidating retrieval caches after a document update.",
+      "pages": [
+        {
+          "filename": "rag_architecture.pdf",
+          "page": 3
+        },
+        {
+          "filename": "vector_databases.pdf",
+          "page": 3
+        }
+      ]
+    }
+  ]
+}

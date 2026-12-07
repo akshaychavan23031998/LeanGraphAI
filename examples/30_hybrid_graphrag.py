@@ -37,14 +37,18 @@ NAMESPACE = 'hybrid-evaluation'
 
 @contextmanager
 def build_system(root, *, cache_enabled=False, generation_enabled=False,
-                 model_registry=None, chunker=None, vector_factory=VectorStoreEngine):
+                 model_registry=None, chunker=None, vector_factory=VectorStoreEngine,
+                 files=None, vocabulary=None):
     """Build from one input set; dependency injection is for diagnostics/tests.
 
     Production callers normally leave chunker and vector_factory unset.
     A custom BYOM registry can be supplied by the caller. A generation-enabled
     build does not implicitly select or download any provider or model.
     """
-    paths = [Path(root)/name for name in FILES]
+    if (files is None) != (vocabulary is None):
+        raise ValueError("Custom files and vocabulary must be supplied together.")
+    custom = files is not None
+    paths = [Path(root)/name for name in (files if custom else FILES)]
     missing = [str(p) for p in paths if not p.is_file()]
     if missing:
         raise FileNotFoundError(', '.join(missing))
@@ -57,7 +61,7 @@ def build_system(root, *, cache_enabled=False, generation_enabled=False,
         vc = VectorStoreConfig(persist_directory=temp/'vectors', collection_name=ic.collection_name)
         docs = stack.enter_context(DocumentEngine(config=dc, chunker=chunker))
         graph = stack.enter_context(SQLiteGraphStore(temp/'graph.sqlite3'))
-        provider = stack.enter_context(ContextualRelationshipExtractor(VOCAB, use_default_rules=False))
+        provider = stack.enter_context(ContextualRelationshipExtractor(vocabulary if custom else VOCAB, use_default_rules=custom))
         vectors = stack.enter_context(vector_factory(config=vc, embedding_revision='unspecified'))
         index = IndexEngine(document_engine=docs, vector_engine=vectors, config=ic)
         ingestion = ResolvingGraphIngestionEngine(docs, graph, provider, IngestionConfig(namespace=NAMESPACE))
@@ -79,9 +83,12 @@ def build_system(root, *, cache_enabled=False, generation_enabled=False,
             print(path.name, 'chunks=',len(processed.chunks), 'indexed=',indexed.indexed_chunks,
                   'relationships=',ingested.relationship_candidates)
         assert graph.verify_integrity()
-        predictions = BASE['collect_predictions'](graph, chunks, NAMESPACE)
-        summary = BASE['summarize'](predictions)
-        print('Graph:',graph.stats(),'target matches:',len(summary['matched']),'/',len(BASE['EXPECTED']))
+        if custom:
+            print('Graph:', graph.stats())
+        else:
+            predictions = BASE['collect_predictions'](graph, chunks, NAMESPACE)
+            summary = BASE['summarize'](predictions)
+            print('Graph:',graph.stats(),'target matches:',len(summary['matched']),'/',len(BASE['EXPECTED']))
         print(f'Build ms: documents={processing_ms:.4f} vector_index={index_ms:.4f} graph={graph_ms:.4f}; '
               f'index embedding batches={index_embedding_calls}; chunks={len(chunks)}')
         search = DocumentSearch(index_engine=index, cache_config=CacheConfig(

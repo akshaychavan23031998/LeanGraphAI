@@ -38,6 +38,10 @@ htmlcov/
 /graph_db/
 /cache/
 *.pdf
+# Public synthetic Project 11 fixtures only (never private PDF uploads).
+!/datasets/project11/transfer_pdfs/iris_system.pdf
+!/datasets/project11/transfer_pdfs/iris_storage.pdf
+!/datasets/project11/transfer_pdfs/iris_models.pdf
 *.db
 *.db-wal
 *.db-shm

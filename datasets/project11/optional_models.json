@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "dataset_id": "optional_models",
+  "split": "synthetic_transfer",
+  "corpus": [],
+  "cases": [
+    {
+      "case_id": "p01",
+      "target": "proposal",
+      "kind": "answer",
+      "task": "Find the product of 6 and 7.",
+      "expected": [
+        42
+      ],
+      "pages": [],
+      "require_citations": false,
+      "expected_tool": "calculate",
+      "max_tool_calls": 1
+    },
+    {
+      "case_id": "p02",
+      "target": "proposal",
+      "kind": "answer",
+      "task": "Find the difference between 15 and 4.",
+      "expected": [
+        11
+      ],
+      "pages": [],
+      "require_citations": false,
+      "expected_tool": "calculate",
+      "max_tool_calls": 1
+    },
+    {
+      "case_id": "p03",
+      "target": "proposal",
+      "kind": "status",
+      "task": "What is the capital of France? No arithmetic is requested.",
+      "statuses": [
+        "no_tool"
+      ],
+      "max_tool_calls": 0
+    },
+    {
+      "case_id": "g01",
+      "target": "generation",
+      "kind": "answer",
+      "task": "A fictional manual says the project owner is Ada Roy. Who is the owner?",
+      "expected": [
+        "Ada Roy"
+      ],
+      "pages": [],
+      "require_citations": false
+    },
+    {
+      "case_id": "g02",
+      "target": "generation",
+      "kind": "answer",
+      "task": "A fictional cache lasts 600 seconds. Return its lifetime in seconds as digits only.",
+      "expected": [
+        "600"
+      ],
+      "pages": [],
+      "require_citations": false
+    },
+    {
+      "case_id": "g03",
+      "target": "generation",
+      "kind": "answer",
+      "task": "Return the English word for the number 3.",
+      "expected": [
+        "three"
+      ],
+      "pages": [],
+      "require_citations": false
+    },
+    {
+      "case_id": "ma01",
+      "target": "agent",
+      "kind": "answer",
+      "task": "Please find the product of six and seven.",
+      "expected": [
+        42
+      ],
+      "pages": [],
+      "require_citations": false,
+      "expected_tool": "calculate",
+      "max_tool_calls": 1
+    }
+  ]
+}

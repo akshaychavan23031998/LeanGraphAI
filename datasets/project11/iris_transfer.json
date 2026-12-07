@@ -1,0 +1,224 @@
+{
+  "schema_version": 1,
+  "dataset_id": "iris_transfer",
+  "split": "synthetic_transfer",
+  "corpus": [
+    {
+      "filename": "iris_models.pdf",
+      "sha256": "f5a0439f62253fe445670902d9cc3ca21ce6ea366ec8b9fcd31f73b4c6e4d649",
+      "pages": 2
+    },
+    {
+      "filename": "iris_storage.pdf",
+      "sha256": "894272c3c7f5b6359a50bbbd9a83483f3535da5462e41b342a96e303c37dcb72",
+      "pages": 2
+    },
+    {
+      "filename": "iris_system.pdf",
+      "sha256": "417bbba55e9bff1596f16810bc639fe3979ace05a48013bbff1545452c5eef6f",
+      "pages": 2
+    }
+  ],
+  "cases": [
+    {
+      "case_id": "i01",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who owns Iris Search?",
+      "expected": [
+        "Nora Hale"
+      ],
+      "pages": [
+        {
+          "filename": "iris_system.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "i02",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who is the project owner?",
+      "expected": [
+        "Nora Hale"
+      ],
+      "pages": [
+        {
+          "filename": "iris_system.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "i03",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who is the review lead?",
+      "expected": [
+        "Omar Reed"
+      ],
+      "pages": [
+        {
+          "filename": "iris_system.pdf",
+          "page": 2
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "i04",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who is the storage owner?",
+      "expected": [
+        "Rosa Park"
+      ],
+      "pages": [
+        {
+          "filename": "iris_storage.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "i05",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who maintains Iris-Mini?",
+      "expected": [
+        "Omar Reed"
+      ],
+      "pages": [
+        {
+          "filename": "iris_models.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "i06",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who is the machine learning lead?",
+      "expected": [
+        "Omar Reed"
+      ],
+      "pages": [
+        {
+          "filename": "iris_models.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "i07",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who owns the pipeline in Iris Search?",
+      "expected": [
+        "Imani West"
+      ],
+      "pages": [
+        {
+          "filename": "iris_system.pdf",
+          "page": 1
+        },
+        {
+          "filename": "iris_models.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "i08",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who maintains the embedding model used by Iris Search?",
+      "expected": [
+        "Omar Reed"
+      ],
+      "pages": [
+        {
+          "filename": "iris_system.pdf",
+          "page": 1
+        },
+        {
+          "filename": "iris_storage.pdf",
+          "page": 1
+        },
+        {
+          "filename": "iris_models.pdf",
+          "page": 1
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "i09",
+      "target": "rag",
+      "kind": "answer",
+      "task": "Who is the fictional graph owner?",
+      "expected": [
+        "Imani West"
+      ],
+      "pages": [
+        {
+          "filename": "iris_models.pdf",
+          "page": 2
+        }
+      ],
+      "require_citations": true
+    },
+    {
+      "case_id": "i10",
+      "target": "rag",
+      "kind": "retrieval",
+      "task": "When should old retrieval cache entries be invalidated?",
+      "pages": [
+        {
+          "filename": "iris_storage.pdf",
+          "page": 2
+        }
+      ]
+    },
+    {
+      "case_id": "i11",
+      "target": "rag",
+      "kind": "retrieval",
+      "task": "Find the evidence about source identifiers in knowledge graphs.",
+      "pages": [
+        {
+          "filename": "iris_models.pdf",
+          "page": 2
+        }
+      ]
+    },
+    {
+      "case_id": "i12",
+      "target": "rag",
+      "kind": "status",
+      "task": "Who is the finance director?",
+      "statuses": [
+        "unresolved",
+        "unsupported"
+      ]
+    },
+    {
+      "case_id": "i13",
+      "target": "rag",
+      "kind": "status",
+      "task": "What is Iris annual revenue?",
+      "statuses": [
+        "unresolved",
+        "unsupported"
+      ]
+    }
+  ]
+}
