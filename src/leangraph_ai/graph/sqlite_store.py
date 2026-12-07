@@ -34,7 +34,7 @@ from .serialization import (
 )
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 SCHEMA = (
@@ -324,7 +324,10 @@ class SQLiteGraphStore(BaseGraphStore):
                 if state["schema_version"] != SCHEMA_VERSION:
 
                     raise GraphStoreError(
-                        "Unsupported graph database schema version."
+                        "Unsupported graph database schema version. "
+                        "Version 2 requires full source provenance. "
+                        "Use a new database or rebuild from original sources; "
+                        "the existing database has not been migrated."
                     )
 
             for statement in SCHEMA[1:]:

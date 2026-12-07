@@ -169,12 +169,16 @@ class GraphEvidence:
 
     @property
     def evidence_id(self) -> str:
+        """Identify an exact source occurrence, ignoring display labels."""
 
         citation = self.citation
 
         return stable_id(
             "evidence",
+            "provenance-v2",
             citation.document_id,
+            citation.filename,
+            citation.chunk_id,
             str(citation.document_version),
             citation.content_hash,
             str(citation.page_number),
@@ -539,9 +543,7 @@ class GraphPath:
         unique = {}
 
         for edge in self.edges:
-
             for item in edge.evidence:
-
                 unique[item.evidence_id] = item
 
         return tuple(unique.values())
