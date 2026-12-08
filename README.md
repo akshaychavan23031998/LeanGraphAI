@@ -4,13 +4,15 @@
 
 LeanGraphAI is a local-first, resource-efficient and model-agnostic document intelligence framework. It combines semantic retrieval, explicit knowledge graphs, deterministic source-backed reasoning and optional local language-model inference. The goal is to answer supported questions without paying the cost of generation when a verified answer already exists.
 
-**Status:** Project 12 experimental application checkpoint verified on Windows; SDK/CLI expansion and distribution remain future work. The package metadata is `0.1.0`; this checkpoint is not a claim of a published package or a production-ready service.
+**Status:** Project 12 experimental application and Project 13 Batch 1 shared runtime checkpoints verified on Windows. Project 13 Batch 2 implements the public Python SDK; target-machine verification remains required. Functional CLI and distribution remain future work. Package metadata is `0.1.0`; this is not a claim of a published package or production-ready service.
 
 ## Start here
 
 | I want to… | Read |
 |---|---|
 | Run the local application | [Quick start and application architecture](docs/project_12_application.md) |
+| Use the Python SDK | [Public SDK guide and example](docs/project_13_sdk.md) |
+| Understand the shared runtime | [Project 13 Batch 1](docs/project_13_batch1.md) |
 | Understand the intelligence pipeline | [Adaptive inference and bounded proofs](docs/adaptive_inference.md) |
 | Inspect PDFs, chunks, vectors and retrieval | [Indexing Inspector](docs/project_12_inspector.md) |
 | See measured results and experimental controls | [Project 12 research and evaluation](docs/project_12_research.md) |
@@ -54,6 +56,7 @@ This is a conceptual flow, not a claim that every request visits every stage. Ex
 | Models | Optional local Ollama, explicit model registry, opt-in generation, resource guards |
 | Application | FastAPI, React/TypeScript, PDF viewer, Assistant, Inspector, graph, playground |
 | Automation primitives | Validated tools, bounded deterministic agent orchestration |
+| Public Python SDK | Explicit workspace lifecycle, typed document, answer, Inspector, graph, model, tool and agent operations (Batch 2 verification pending) |
 | Evaluation | Reusable benchmarks, local telemetry, source and inference diagnostics |
 
 ## Quick start (Windows)
@@ -79,7 +82,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Test-Project12.ps1 -
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Start-LeanGraphAI.ps1 -SkipBuild
 ```
 
-## Measured checkpoint results — 8 December 2026
+## Python SDK quick start
+
+The public SDK is local and does not need the web server. Use the same installed, locked dependencies. Run the ready-to-use example from PowerShell with an external, **new or empty** workspace:
+
+```powershell
+$demo = Join-Path "E:\AI-Engineering\LeanGraphAI_CONTEXT_TRANSFER" ("SDK_Demo_" + [guid]::NewGuid().ToString('N'))
+uv run --locked --offline python examples\36_sdk.py --workspace "$demo"
+```
+
+The empty workspace example abstains from document questions and demonstrates local arithmetic tools and a deterministic agent. See the [SDK guide](docs/project_13_sdk.md) for indexing real local PDFs, a public-fixture smoke test, the typed API, source integrity, safe error handling and the Windows main-module guard. A workspace cannot be owned simultaneously by the SDK and the web application. Generation and history remain disabled unless explicitly authorized per question. `leangraph-ai` still prints its original banner; functional CLI commands are planned for Batch 3.
+
+## Measured Project 12 checkpoint results — 8 December 2026
 
 Implementation: [`90b571c`](https://github.com/akshaychavan23031998/LeanGraphAI/commit/90b571c6b7412e0d4b2ac18c96be7a8118b84da9), tag `checkpoint/phase-12.32-batch-4`.
 
@@ -120,7 +134,8 @@ These improvements come from independent bounded source proofs, adjacent-sentenc
 | P1 | Graph extraction and multi-hop coverage | More complete, provenance-backed relationships and bounded paths |
 | P1 | Semantic validation and adaptive context budgets | Accept supported equivalent answers; reduce unnecessary model work without weakening citations |
 | P1 | CPU performance and scaling | Repeatable latency, peak RAM and corpus-size measurements |
-| P1 | SDK and CLI (Project 13) | Stable public developer interfaces, typed results and error handling |
+| P1 | SDK and CLI (Project 13) | Verify the Batch 2 SDK on the target machine, add CLI and complete packaging/parity checks |
+| P1 | Question normalization and paraphrase robustness | Establish equivalent-question coverage without weakening source validation or forcing generation |
 | P2 | Packaging, platform support and release hardening (Project 14) | Reproducible installation, security review and distribution |
 
 These are proposed follow-ups, not implemented features or promises of accuracy. See the [prioritized improvement plan](docs/project_12_closure.md#prioritized-future-improvements) for acceptance criteria. They do not reopen the agreed experimental Project 12 scope.
@@ -140,4 +155,4 @@ Earlier component documents and result files describe their original development
 
 ## Roadmap and limitations
 
-Projects 1–11 form the engine foundation. Project 12 integrates and verifies the local application. Project 13 will focus on the reusable SDK and CLI; Project 14 on packaging, onboarding and distribution. Contextual role questions, broad paraphrase support, sparse stored graph coverage, CPU generation latency, fresh held-out evaluation, multi-platform support and public deployment hardening remain open. The project does not guarantee correctness on arbitrary PDFs or replace independent review of important answers.
+Projects 1–11 form the engine foundation. Project 12 integrates and verifies the local application. Project 13 extracts a shared runtime and introduces a reusable SDK and CLI (functional CLI still pending); Project 14 focuses on packaging, onboarding and distribution. Contextual role questions, broad paraphrase support, sparse stored graph coverage, CPU generation latency, fresh held-out evaluation, multi-platform support and public deployment hardening remain open. The project does not guarantee correctness on arbitrary PDFs or replace independent review of important answers.

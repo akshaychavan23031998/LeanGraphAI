@@ -55,5 +55,3 @@ class Traverse(Input):
 
 class EvalInput(Input):
     suite: Literal['transfer','development','new_questions','tools'] = 'transfer'
-
-

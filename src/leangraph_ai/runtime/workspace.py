@@ -143,6 +143,7 @@ class Workspace:
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock = WorkspaceLock(self.root/'app.lock')
         self.worker = None
+        self._evaluation_worker = None
         self._closed = False
         self.worker_factory = worker_factory
         try:
@@ -205,6 +206,11 @@ class Workspace:
                                 pass
 
     def stop_worker(self):
+        # A dedicated evaluator is not a dispatchable corpus worker. Retain
+        # its handle on close failure so no other worker or owner can proceed.
+        if self._evaluation_worker is not None:
+            self._evaluation_worker.close()
+            self._evaluation_worker = None
         if self.worker is not None:
             self.worker.close(); self.worker = None
 
@@ -216,6 +222,8 @@ class Workspace:
         return self.worker.initial
 
     def ensure(self):
+        if self._evaluation_worker is not None:
+            self.stop_worker()
         if self.worker is None or not self.worker.alive:
             self.stop_worker()
             docs = self.state()[1]
@@ -363,11 +371,11 @@ class Workspace:
         _, docs, _ = self.state()
         self.stop_worker()  # do not keep two heavyweight engine processes alive
         entries = self.entries(docs) if suite != 'transfer' else []
-        worker = self.worker_factory(self.scratch, [], evaluation={'suite': suite, 'source_root': str(self.blobs), 'entries': entries, 'output': str(self.evaluation)}, timeout=300)
+        self._evaluation_worker = self.worker_factory(self.scratch, [], evaluation={'suite': suite, 'source_root': str(self.blobs), 'entries': entries, 'output': str(self.evaluation)}, timeout=300)
         try:
-            result = worker.initial
+            result = self._evaluation_worker.initial
         finally:
-            worker.close()
+            self.stop_worker()
         live = set(self.reports())
         for path in (self.evaluation/'reports').glob('*'):
             run_id = path.stem.removesuffix('_comparison')
