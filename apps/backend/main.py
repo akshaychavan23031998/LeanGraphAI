@@ -12,10 +12,14 @@ from fastapi import FastAPI, File, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
 import psutil
 
 from .workspace import AppError, Workspace, MAX_FILE, MAX_DOCS, MAX_TOTAL, SAFE_ID
+from leangraph_ai.runtime.contracts import (
+    Input, Question, Compare, InspectQuery, ToolInput, RawToolInput,
+    AgentInput, ModelInput, Traverse, EvalInput,
+)
+from leangraph_ai.runtime.session import RuntimeSession
 
 PROJECT = Path(__file__).resolve().parents[2]
 API = '/api/v1'
@@ -117,70 +121,17 @@ class LocalGuard:
                 await self.app(scope, receive, private_send)
 
 
-class Input(BaseModel):
-    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
-
-
-class Question(Input):
-    question: str = Field(min_length=1, max_length=1024)
-    mode: Literal['auto','vector','graph','hybrid'] = 'auto'
-    allow_generation: StrictBool = False
-    save_history: StrictBool = False
-
-
-class Compare(Input):
-    question: str = Field(min_length=1, max_length=1024)
-
-
-class InspectQuery(Compare):
-    mode: Literal['auto','vector','graph','hybrid'] = 'auto'
-    top_k: int = Field(default=8, ge=1, le=20, strict=True)
-    min_similarity: float = Field(default=0.25, ge=-1, le=1, allow_inf_nan=False)
-    revision: int = Field(ge=0, strict=True)
-
-
-class ToolInput(Input):
-    name: Literal['calculate','list_documents','ask_documents']
-    arguments: dict = Field(default_factory=dict)
-
-
-class RawToolInput(Input):
-    call: str = Field(min_length=1,max_length=8192)
-
-
-class AgentInput(Input):
-    task: str = Field(min_length=1, max_length=1024)
-
-
-class ModelInput(Input):
-    name: str = Field(min_length=1, max_length=128, pattern=r'^[A-Za-z0-9][A-Za-z0-9._:/-]*$')
-    provider: Literal['ollama'] = 'ollama'
-    role: Literal['fast','balanced','reasoning'] = 'fast'
-    enabled: StrictBool = True
-    priority: int = Field(default=100, ge=0, le=10000, strict=True)
-
-
-class Traverse(Input):
-    start_id: str = Field(min_length=1,max_length=128)
-    target_id: str = Field(min_length=1,max_length=128)
-    direction: Literal['both','outgoing','incoming'] = 'outgoing'
-    max_hops: int = Field(default=4,ge=1,le=6,strict=True)
-
-
-class EvalInput(Input):
-    suite: Literal['transfer','development','new_questions','tools'] = 'transfer'
-
-
 def create_app(root=None, *, workspace_factory=Workspace, hosts=HOSTS, serve_frontend=True):
     root = Path(root or os.environ.get('LEANGRAPH_APP_DIR') or PROJECT/'data'/'app')
     @asynccontextmanager
     async def lifespan(app):
-        workspace = workspace_factory(root)
-        app.state.workspace = workspace
+        session = RuntimeSession(root, workspace_factory=workspace_factory)
+        app.state.runtime_session = session
+        app.state.workspace = session._workspace  # legacy internal application contract
         try:
             yield
         finally:
-            await asyncio.to_thread(workspace.close)
+            await asyncio.to_thread(session.close)
 
     app = FastAPI(title='LeanGraphAI Local API', version='0.1.0', lifespan=lifespan, docs_url=None, redoc_url=None)
     app.add_middleware(LocalGuard, hosts=hosts)
@@ -304,14 +255,9 @@ def create_app(root=None, *, workspace_factory=Workspace, hosts=HOSTS, serve_fro
     @app.post(API+'/ask')
     def ask(body: Question, request: Request):
         workspace = ws(request)
-        data = body.model_dump(exclude={'save_history'}) | {'models':workspace.models()}
-        result = tracked(request,'ask',lambda:workspace.call('ask',data)) | {'workspace_revision':workspace.state()[0]}
-        if body.save_history:
-            try:
-                result['history_saved'] = workspace.save_chat(result)
-            except Exception:
-                result['history_saved'] = False
-        return result
+        return request.app.state.runtime_session.ask(
+            body, _invoke=lambda data: tracked(request, 'ask', lambda: workspace.call('ask', data))
+        )
 
     @app.get(API+'/history')
     def history(request:Request):
