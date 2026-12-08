@@ -2,14 +2,14 @@
 
 Baseline: `c2104882e91aa098ba9bc58805ed255b93a3bb02`, tag `checkpoint/project-13-batch-1`.
 
-This batch implements Phases 13.5–13.7. The actual public `LeanGraphAI` class now exists. The SDK is synchronous, local and server-independent, but uses exactly the same package-owned runtime, workspace manifest, spawned worker, validated inference and source-backed results as the existing application. The functional console CLI is still a Batch 3 deliverable. The no-argument `leangraph-ai` banner remains unchanged.
+This batch implements Phases 13.5–13.7. The actual public `LeanGraphAI` class now exists. The SDK is synchronous, local and server-independent, but uses exactly the same package-owned runtime, workspace manifest, spawned worker, validated inference and source-backed results as the existing application. Batch 2 was verified on Windows at commit `8c3dc36f4890c6d96f94970cb55bad66a04639c9` with 1,860 automated tests. Batch 3 adds a [functional CLI](project_13_cli.md) over this SDK; the no-argument `leangraph-ai` banner remains unchanged.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
     PY[Python caller] --> SDK[LeanGraphAI SDK]
-    CLI[Future CLI adapter] -.-> SDK
+    CLI[Batch 3 CLI adapter] --> SDK
     HTTP[FastAPI + LocalGuard] --> SES[RuntimeSession for ask and lifetime]
     HTTP --> W[Workspace for other guarded HTTP operations]
     SDK --> C[Shared input contracts + SDK result/error mapping]
@@ -143,6 +143,6 @@ The existing evaluator is repository-dependent. It needs `examples/35_evaluation
 
 ## Verification and remaining work
 
-Baseline commit 46 was verified locally with 1,752 Python, 7 frontend and 1 browser test (1,760 total). Batch 2 adds 100 collected test cases: 98 default contract/process tests and two opt-in real PDF/evaluation integration cases. Target-machine verification uses `scripts/Test-Project12.ps1 -RealEngine -Browser`. Expected total on that machine is 1,852 Python + 7 frontend + 1 browser = 1,860 if all pass. The existing regression script sets `RUN_LEANGRAPH_REAL_APP=1`; the new real tests are skipped by default. Actual real PDF/HTTP SDK parity, transfer evaluation, Windows cleanup and wheel execution must be distinguished from test-worker parity and empty-corpus process tests. See the package README for the Linux selected-test record; no new accuracy benchmark claim is made.
+Baseline commit 46 was verified locally with 1,752 Python, 7 frontend and 1 browser test (1,760 total). Batch 2 adds 100 collected test cases: 98 default contract/process tests and two opt-in real PDF/evaluation integration cases. At the commit 47 checkpoint, the target Windows Python 3.12.16 run passed 1,852 Python tests (all 100 new cases, including the two opt-in cases), seven frontend tests, one real browser integration test and a successful production build, totaling 1,860 automated tests. The empty SDK workspace and three-PDF Iris SDK examples passed; the Iris answer was Nora Hale with zero LLM calls and a verified cited-source hash. The original HTTP battery-capacity bounded proof also returned 72 kWh twice with zero LLM calls at revision 3. These are targeted compatibility observations, not a new full accuracy benchmark. Installed-wheel execution and fresh held-out evaluation remain unverified. The existing full regression script sets `RUN_LEANGRAPH_REAL_APP=1` via `-RealEngine`.
 
-Remaining work: functional CLI in Batch 3, installed-wheel checks and final integration/docs in Batch 4, release packaging in Project 14. The existing paraphrase sensitivity was observed in the Batch 1 smoke tests: "What is the installed battery capacity?" abstained after citation rejection (one LLM call), while "What is the nominal capacity of the installed battery?" returned 72 kWh with zero LLM calls. The two exact numeric parity cases passed. Whether the paraphrase failed before relocation was not independently established. Semantic question normalization, paraphrase robustness evaluation and citation-aware generation remain intelligence research, not SDK fixes. Generation authorization is still required for the existing extended bounded-proof path even when the actual answer uses zero LLM calls.
+Remaining work: verify the Batch 3 CLI, perform installed-wheel checks and final integration/docs in Batch 4, and complete release packaging in Project 14. The existing paraphrase sensitivity was observed in the Batch 1 smoke tests: "What is the installed battery capacity?" abstained after citation rejection (one LLM call), while "What is the nominal capacity of the installed battery?" returned 72 kWh with zero LLM calls. The two exact numeric parity cases passed. Whether the paraphrase failed before relocation was not independently established. Semantic question normalization, paraphrase robustness evaluation and citation-aware generation remain intelligence research, not SDK fixes. Generation authorization is still required for the existing extended bounded-proof path even when the actual answer uses zero LLM calls.

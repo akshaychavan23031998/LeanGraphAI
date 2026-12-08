@@ -4,7 +4,7 @@
 
 LeanGraphAI is a local-first, resource-efficient and model-agnostic document intelligence framework. It combines semantic retrieval, explicit knowledge graphs, deterministic source-backed reasoning and optional local language-model inference. The goal is to answer supported questions without paying the cost of generation when a verified answer already exists.
 
-**Status:** Project 12 experimental application and Project 13 Batch 1 shared runtime checkpoints verified on Windows. Project 13 Batch 2 implements the public Python SDK; target-machine verification remains required. Functional CLI and distribution remain future work. Package metadata is `0.1.0`; this is not a claim of a published package or production-ready service.
+**Status:** Project 12 experimental application and Project 13 Batches 1–2 (shared runtime and public Python SDK) verified on Windows: 1,860 passing automated tests at commit `8c3dc36`. Project 13 Batch 3 implements the functional CLI; its full target-machine regression and console smoke tests remain required. Installed-wheel verification and public distribution remain future work. Package metadata is `0.1.0`; this is not a claim of a published package or production-ready service.
 
 ## Start here
 
@@ -12,6 +12,7 @@ LeanGraphAI is a local-first, resource-efficient and model-agnostic document int
 |---|---|
 | Run the local application | [Quick start and application architecture](docs/project_12_application.md) |
 | Use the Python SDK | [Public SDK guide and example](docs/project_13_sdk.md) |
+| Use the terminal CLI | [Functional CLI guide](docs/project_13_cli.md) |
 | Understand the shared runtime | [Project 13 Batch 1](docs/project_13_batch1.md) |
 | Understand the intelligence pipeline | [Adaptive inference and bounded proofs](docs/adaptive_inference.md) |
 | Inspect PDFs, chunks, vectors and retrieval | [Indexing Inspector](docs/project_12_inspector.md) |
@@ -56,7 +57,8 @@ This is a conceptual flow, not a claim that every request visits every stage. Ex
 | Models | Optional local Ollama, explicit model registry, opt-in generation, resource guards |
 | Application | FastAPI, React/TypeScript, PDF viewer, Assistant, Inspector, graph, playground |
 | Automation primitives | Validated tools, bounded deterministic agent orchestration |
-| Public Python SDK | Explicit workspace lifecycle, typed document, answer, Inspector, graph, model, tool and agent operations (Batch 2 verification pending) |
+| Public Python SDK | Explicit workspace lifecycle, typed document, answer, Inspector, graph, model, tool and agent operations (Batch 2 verified on Windows) |
+| Functional CLI | Explicit local workspace, document operations, ask/search, graph, Inspector, models, tools, agents, evaluation, JSON and exit codes (Batch 3 Windows verification pending) |
 | Evaluation | Reusable benchmarks, local telemetry, source and inference diagnostics |
 
 ## Quick start (Windows)
@@ -91,7 +93,20 @@ $demo = Join-Path "E:\AI-Engineering\LeanGraphAI_CONTEXT_TRANSFER" ("SDK_Demo_" 
 uv run --locked --offline python examples\36_sdk.py --workspace "$demo"
 ```
 
-The empty workspace example abstains from document questions and demonstrates local arithmetic tools and a deterministic agent. See the [SDK guide](docs/project_13_sdk.md) for indexing real local PDFs, a public-fixture smoke test, the typed API, source integrity, safe error handling and the Windows main-module guard. A workspace cannot be owned simultaneously by the SDK and the web application. Generation and history remain disabled unless explicitly authorized per question. `leangraph-ai` still prints its original banner; functional CLI commands are planned for Batch 3.
+The empty workspace example abstains from document questions and demonstrates local arithmetic tools and a deterministic agent. See the [SDK guide](docs/project_13_sdk.md) for indexing real local PDFs, a public-fixture smoke test, the typed API, source integrity, safe error handling and the Windows main-module guard. A workspace cannot be owned simultaneously by the SDK and the web application. Generation and history remain disabled unless explicitly authorized per question. `leangraph-ai` still prints its original banner with no arguments; Batch 3 adds functional subcommands that reuse the SDK.
+
+## Functional CLI quick start (Batch 3)
+
+With the updated source installed in the existing locked environment, run commands directly in PowerShell (no Python script and no web server required). Use a **fresh external directory**, not the currently open application workspace:
+
+```powershell
+$cli = Join-Path "E:\AI-Engineering\LeanGraphAI_CONTEXT_TRANSFER" ("CLI_Demo_" + [guid]::NewGuid().ToString('N'))
+uv run --locked --offline leangraph-ai --help
+uv run --locked --offline leangraph-ai init --workspace "$cli" --json
+uv run --locked --offline leangraph-ai tools calculate multiply 6 7 --workspace "$cli" --json
+```
+
+The calculator returns `42`. For real PDF ingestion, question answering, citation verification and a deterministic agent smoke test, use `scripts/Test-Project13CLI.ps1` (with the web application stopped to avoid concurrent heavyweight workers). See the [CLI guide](docs/project_13_cli.md) for the full command reference, JSON envelope, exit codes and workspace ownership rules. Each command opens and closes its own SDK session; repeated PDF commands may rebuild the derived index, so the SDK is preferable for long-lived or multi-operation Python workflows. JSON mode returns the SDK's structured data, which may include private source text. `--allow-generation` and `--save-history` are explicit opt-ins.
 
 ## Measured Project 12 checkpoint results — 8 December 2026
 
@@ -134,7 +149,7 @@ These improvements come from independent bounded source proofs, adjacent-sentenc
 | P1 | Graph extraction and multi-hop coverage | More complete, provenance-backed relationships and bounded paths |
 | P1 | Semantic validation and adaptive context budgets | Accept supported equivalent answers; reduce unnecessary model work without weakening citations |
 | P1 | CPU performance and scaling | Repeatable latency, peak RAM and corpus-size measurements |
-| P1 | SDK and CLI (Project 13) | Verify the Batch 2 SDK on the target machine, add CLI and complete packaging/parity checks |
+| P1 | SDK and CLI (Project 13) | Verify Batch 3 CLI on the target machine and complete installed-wheel/parity checks |
 | P1 | Question normalization and paraphrase robustness | Establish equivalent-question coverage without weakening source validation or forcing generation |
 | P2 | Packaging, platform support and release hardening (Project 14) | Reproducible installation, security review and distribution |
 
@@ -155,4 +170,4 @@ Earlier component documents and result files describe their original development
 
 ## Roadmap and limitations
 
-Projects 1–11 form the engine foundation. Project 12 integrates and verifies the local application. Project 13 extracts a shared runtime and introduces a reusable SDK and CLI (functional CLI still pending); Project 14 focuses on packaging, onboarding and distribution. Contextual role questions, broad paraphrase support, sparse stored graph coverage, CPU generation latency, fresh held-out evaluation, multi-platform support and public deployment hardening remain open. The project does not guarantee correctness on arbitrary PDFs or replace independent review of important answers.
+Projects 1–11 form the engine foundation. Project 12 integrates and verifies the local application. Project 13 extracts a shared runtime and introduces a reusable SDK and CLI (Batch 3 CLI verification pending); Project 14 focuses on packaging, onboarding and distribution. Contextual role questions, broad paraphrase support, sparse stored graph coverage, CPU generation latency, fresh held-out evaluation, multi-platform support and public deployment hardening remain open. The project does not guarantee correctness on arbitrary PDFs or replace independent review of important answers.

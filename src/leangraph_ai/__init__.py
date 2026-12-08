@@ -19,10 +19,20 @@ except PackageNotFoundError:
     __version__ = "0.1.0"
 
 
-def main() -> None:
+def main(argv=None) -> int:
+    """Preserve the legacy banner; dispatch subcommands lazily."""
+    from multiprocessing import freeze_support
+    import sys
 
-    print(f"LeanGraphAI v{__version__}")
-    print("Less compute. Connected knowledge.")
+    freeze_support()
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args:
+        print(f"LeanGraphAI v{__version__}")
+        print("Less compute. Connected knowledge.")
+        return 0
+    from .cli.commands import main as cli_main
+
+    return cli_main(args)
 
 
 __all__ = [
