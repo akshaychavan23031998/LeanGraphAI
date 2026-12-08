@@ -1,67 +1,143 @@
-
 # LeanGraphAI
 
 **Less compute. Connected knowledge.**
 
-LeanGraphAI is a local-first, resource-efficient and
-model-agnostic document intelligence framework.
+LeanGraphAI is a local-first, resource-efficient and model-agnostic document intelligence framework. It combines semantic retrieval, explicit knowledge graphs, deterministic source-backed reasoning and optional local language-model inference. The goal is to answer supported questions without paying the cost of generation when a verified answer already exists.
 
-## Vision
+**Status:** Project 12 experimental application checkpoint verified on Windows; SDK/CLI expansion and distribution remain future work. The package metadata is `0.1.0`; this checkpoint is not a claim of a published package or a production-ready service.
 
-Make intelligent document processing accessible to
-developers and users without requiring expensive
-hardware or paid LLM APIs.
+## Start here
 
-## Planned Features
+| I want to… | Read |
+|---|---|
+| Run the local application | [Quick start and application architecture](docs/project_12_application.md) |
+| Understand the intelligence pipeline | [Adaptive inference and bounded proofs](docs/adaptive_inference.md) |
+| Inspect PDFs, chunks, vectors and retrieval | [Indexing Inspector](docs/project_12_inspector.md) |
+| See measured results and experimental controls | [Project 12 research and evaluation](docs/project_12_research.md) |
+| Verify the installation and tests | [Verification record](docs/project_12_verification.md) |
+| Understand the release decision and remaining work | [Project 12 closure](docs/project_12_closure.md) |
 
-- Local embedding generation
-- Semantic and hybrid search
-- Multi-document RAG
-- Knowledge graphs and GraphRAG
-- Cross-document relationship discovery
-- Automatic model routing
-- Bring Your Own Model (BYOM)
-- Intelligent caching
-- Zero-LLM execution
-- Hardware-aware resource management
-- AI agents and tool execution
-- Evaluation and observability
-- Python SDK, CLI and web application
+## Why this architecture?
 
-## Development Status
+A conventional generation-dependent pipeline retrieves passages and asks a model to compose an answer. That is useful for language understanding, but it can be unnecessary for a fact whose subject, relation and value are already independently established. LeanGraphAI keeps retrieval, reasoning, generation and validation separate. An answer is published only through a supported evidence path; otherwise the application reports insufficient evidence.
 
-LeanGraphAI is currently under active development.
+```mermaid
+flowchart TD
+    PDF[PDF documents] --> IDX[Versioned pages and chunks]
+    IDX --> V[MiniLM embeddings and Chroma]
+    IDX --> G[Source-backed graph]
+    IDX --> C[Active source catalog]
+    Q[Question] --> R[Adaptive routing]
+    V --> R
+    G --> R
+    C --> R
+    R --> P{Verified answer available?}
+    P -->|Yes| A[Answer with citations]
+    P -->|No| B{Eligible recovery and generation authorized?}
+    B -->|Yes| L[Bounded context and local Ollama]
+    L --> S{Independent validation}
+    S -->|Supported| A
+    S -->|Unverified| N[Abstain]
+    B -->|No| N
+```
 
-Target initial release: v0.1.0
+This is a conceptual flow, not a claim that every request visits every stage. Explicit modes, conflicts, resource limits and provenance checks constrain the actual paths.
 
-## Development Principles
+## Implemented capabilities
 
-- Local-first
-- Privacy-focused
-- CPU-friendly
-- Model-agnostic
-- Modular and extensible
-- Evidence-based answers
-- Resource-efficient execution
+| Layer | Current capability |
+|---|---|
+| Documents | PDF ingestion, exact source spans, versioned manifest, replace/delete/rebuild |
+| Retrieval | Local embeddings, semantic and hybrid search, exact retrieval cache |
+| Graph | Deterministic entity/relationship extraction, resolution, bounded traversal |
+| Reasoning | Literal facts, proof-first recovery, bounded relation chains and scoped quantities |
+| Models | Optional local Ollama, explicit model registry, opt-in generation, resource guards |
+| Application | FastAPI, React/TypeScript, PDF viewer, Assistant, Inspector, graph, playground |
+| Automation primitives | Validated tools, bounded deterministic agent orchestration |
+| Evaluation | Reusable benchmarks, local telemetry, source and inference diagnostics |
 
-## Repository
+## Quick start (Windows)
 
-https://github.com/akshaychavan23031998/LeanGraphAI
+Prerequisites: Python 3.12, uv, Node/npm compatible with the locked frontend, cached local MiniLM embeddings, and installed dependencies. Ollama and a registered local model are needed only for generation-authorized workflows. Initial dependency/model provisioning may require internet access; the normal run is offline with the assets already installed.
 
-## Local web application (Project 12)
+```powershell
+git clone https://github.com/akshaychavan23031998/LeanGraphAI.git
+cd LeanGraphAI
+uv sync --locked
+Push-Location apps/frontend
+npm.cmd ci
+Pop-Location
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Start-LeanGraphAI.ps1
+```
 
-A reference single-user application integrates the existing engine through
-FastAPI and a React + TypeScript frontend. With the locked foundation installed,
-run `scripts/Start-LeanGraphAI.ps1` from PowerShell and open
-`http://127.0.0.1:8000`. Use `scripts/Test-Project12.ps1 -RealEngine -Browser`
-to verify the application on the target machine. See
-[Project 12 application architecture, setup, API and limitations](docs/project_12_application.md).
-The app is experimental, local-only and not a public deployment.
+Open http://127.0.0.1:8000. If the embedding cache is not populated, provision the configured model locally before indexing; see [embeddings](docs/embeddings.md) and [model providers](docs/model_providers.md). No automatic LLM pull is performed. The application binds to loopback and is intended for a single trusted local user, not public network exposure.
 
-### Indexing Inspector (Project 12.25–12.30)
+For an already provisioned checkout, stop the server before the full verification suite:
 
-The local application includes PDF/chunk and stored-vector inspection, graph projection,
-actual answer retrieval and bounded ephemeral rejection diagnostics. See
-[Inspector architecture, API contracts and comparative benchmark](docs/project_12_inspector.md)
-for verification commands and limitations. The benchmark uses the actual app profile and
-requires the cached local embedding model; no Ollama generation is required.
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Test-Project12.ps1 -RealEngine -Browser
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Start-LeanGraphAI.ps1 -SkipBuild
+```
+
+## Measured checkpoint results — 8 December 2026
+
+Implementation: [`90b571c`](https://github.com/akshaychavan23031998/LeanGraphAI/commit/90b571c6b7412e0d4b2ac18c96be7a8118b84da9), tag `checkpoint/phase-12.32-batch-4`.
+
+| Metric | Verified result |
+|---|---:|
+| Automated tests | 1,717 (1,709 Python + 7 frontend + 1 browser) |
+| Horizon factual accuracy | 19/25 (76% strict); 20/25 (80% reviewed) |
+| Lantern factual accuracy | 24/34 (70.59%) |
+| Combined factual accuracy | 43/59 (72.88% strict); 44/59 (74.58% reviewed) |
+| Correct benchmark abstentions | 11/11 |
+| Indexed citation audit | 55/55 |
+| Requests without LLM generation | 58/70 (82.86%) |
+| Model invocations vs Batch 3 | 12 vs 25 (52% fewer) |
+
+All 44 reviewed correct factual answers used zero LLM calls. The combined reported token count nevertheless increased from 4,964 to 5,292. These results use two synthetic development corpora and one small local model, not a fresh generalization test. See the [research report](docs/project_12_research.md) for scoring, baselines, limitations and timing trade-offs.
+
+## Improvements delivered in Project 12
+
+| Improvement | Before (Batch 3) | After (Batch 4) |
+|---|---:|---:|
+| Horizon factual accuracy | 68% | 76% strict / 80% reviewed |
+| Lantern factual accuracy | 17.65% | 70.59% |
+| Combined strict factual accuracy | 23/59 (38.98%) | 43/59 (72.88%) |
+| Lantern multi-hop accuracy | 0/10 | 8/10 |
+| Lantern numeric accuracy | 2/8 | 8/8 |
+| Expected answer-value presence in offline context replay | 18/34 | 33/34 |
+| Combined model calls | 25 | 12 (52% fewer) |
+| Automated tests | 1,603 | 1,717 |
+
+These improvements come from independent bounded source proofs, adjacent-sentence context windows, distinct evidence-span retention and more specific inference diagnostics. They do not require a persistent graph migration. All 11 expected abstentions remained correct. The combined reported token count increased by 6.61%, and generation-dependent tail latency worsened; the changes are not a universal speedup.
+
+## Future improvements
+
+| Priority | Improvement | Desired outcome |
+|---|---|---|
+| P0 | Fresh independent held-out evaluation and reproducible benchmark harness | Establish generalization without tuning on the test set; run against committed checkpoints |
+| P0 | Contextual roles, pronouns and indirect ownership | Recover supported facts without inventing entity bindings |
+| P1 | Graph extraction and multi-hop coverage | More complete, provenance-backed relationships and bounded paths |
+| P1 | Semantic validation and adaptive context budgets | Accept supported equivalent answers; reduce unnecessary model work without weakening citations |
+| P1 | CPU performance and scaling | Repeatable latency, peak RAM and corpus-size measurements |
+| P1 | SDK and CLI (Project 13) | Stable public developer interfaces, typed results and error handling |
+| P2 | Packaging, platform support and release hardening (Project 14) | Reproducible installation, security review and distribution |
+
+These are proposed follow-ups, not implemented features or promises of accuracy. See the [prioritized improvement plan](docs/project_12_closure.md#prioritized-future-improvements) for acceptance criteria. They do not reopen the agreed experimental Project 12 scope.
+
+## Documentation map
+
+| Topic | Documentation |
+|---|---|
+| Ingestion | [Documents](docs/documents.md), [indexing](docs/indexing.md) |
+| Search | [Embeddings](docs/embeddings.md), [vector store](docs/vector_store.md), [semantic search](docs/semantic_search.md), [retrieval quality](docs/retrieval_quality.md), [caching](docs/caching.md) |
+| RAG | [RAG](docs/rag.md), [integration](docs/rag_integration.md), [fact extraction](docs/fact_extraction.md), [answer validation](docs/answer_validation.md) |
+| Graph | [Knowledge graph](docs/knowledge_graph.md), [entity extraction](docs/entity_extraction.md), [relationship extraction](docs/relationship_extraction.md), [entity resolution](docs/entity_resolution.md), [persistent graph](docs/persistent_graph.md), [graph traversal](docs/graph_traversal.md), [hybrid GraphRAG](docs/hybrid_graphrag.md) |
+| Models and agents | [Providers](docs/model_providers.md), [tools](docs/tool_calling.md), [agents](docs/agent_orchestration.md) |
+| Evaluation | [Evaluation and observability](docs/evaluation_observability.md), [PDF graph evaluation](docs/pdf_graph_evaluation.md), [current research](docs/project_12_research.md) |
+
+Earlier component documents and result files describe their original development checkpoints; the current Project 12 documents take precedence for release status and measured application results.
+
+## Roadmap and limitations
+
+Projects 1–11 form the engine foundation. Project 12 integrates and verifies the local application. Project 13 will focus on the reusable SDK and CLI; Project 14 on packaging, onboarding and distribution. Contextual role questions, broad paraphrase support, sparse stored graph coverage, CPU generation latency, fresh held-out evaluation, multi-platform support and public deployment hardening remain open. The project does not guarantee correctness on arbitrary PDFs or replace independent review of important answers.

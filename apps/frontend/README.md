@@ -10,3 +10,8 @@ React + TypeScript + Vite, with local FastAPI proxy. See
 - `npm.cmd run lint` runs ESLint.
 
 The normal application is served by FastAPI at http://127.0.0.1:8000. No cloud endpoints, external UI assets or model downloads are required for deterministic execution.
+
+
+## Verified application checkpoint
+
+Batch 4 (`90b571c`) passed the Windows production build, seven Vitest tests and one real-engine browser integration test. The complete verification script is `scripts/Test-Project12.ps1 -RealEngine -Browser` from the repository root. See [current verification](../../docs/project_12_verification.md). Optional local generation is authorized per Assistant request; it is not required for deterministic answers. Frontend lint is separate and has not been claimed as verified in the final checkpoint.

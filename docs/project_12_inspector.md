@@ -1,5 +1,7 @@
 # Project 12.25–12.30 — Indexing and retrieval inspector
 
+> Historical implementation record. The final Batch 4 Windows application suite has since passed 1,717 automated tests. See [current verification](project_12_verification.md) and [adaptive inference](adaptive_inference.md). The Inspector remains deterministic; its independent diagnostic retrieval is not identical to generation-time retrieval. The earlier test counts and overlay instructions below refer to the original Inspector checkpoint, not the current release installation.
+
 This update is based on the exact `LeanGraphAI_source_phase_12_24.zip` snapshot (321 entries, archive integrity verified). The user's pre-update Windows regression run reported 1,415 passed, including the two opt-in real application tests. This is the baseline, not evidence that the new Inspector passes the complete suite.
 
 ## What's implemented
