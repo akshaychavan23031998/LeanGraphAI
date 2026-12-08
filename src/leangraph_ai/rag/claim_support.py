@@ -459,7 +459,7 @@ def proof_context_complete(proof, context, original):
     return expected == supplied and len(context) == len(proof.sources)
 
 
-def validate_generated_claim(question, answer, context, original):
+def validate_generated_claim(question, answer, context, original, *, allow_equivalent_statement=False):
     """Validate a single concise model-proposed value against a fresh proof."""
     start = perf_counter()
     def result(status, reason, citations=None, expected=None):
@@ -475,7 +475,9 @@ def validate_generated_claim(question, answer, context, original):
         return result("invalid_citations", "Generated claim context does not contain the complete original proof.")
     # Accept only a value followed by citation IDs. No arbitrary additional
     # clauses, quoted claims, unsupported prose or citations inside the value.
-    match = re.fullmatch(r"\s*([^\[\]\r\n]+?)\s+((?:\[S[1-9][0-9]*\]\s*)+)\.?\s*", answer)
+    citation_tail = (r"\[S[1-9][0-9]*\](?:\s*,?\s*\[S[1-9][0-9]*\])*"
+                     if allow_equivalent_statement else r"(?:\[S[1-9][0-9]*\]\s*)+")
+    match = re.fullmatch(r"\s*([^\[\]\r\n]+?)\s+(" + citation_tail + r")\s*\.?\s*", answer)
     if not match:
         return result("unverified", "Generated claim must contain only one value and its citations.")
     ids = AnswerSupportValidator.CITATION_PATTERN.findall(match[2])
@@ -484,7 +486,22 @@ def validate_generated_claim(question, answer, context, original):
         return result("invalid_citations", "Generated claim does not cite every required proof span exactly once.")
     body = match[1].strip().rstrip(".")
     if _key(body, proof.numeric) != _key(proof.value, proof.numeric):
-        return result("contradicted", "Generated value does not match the independently established proof.")
+        equivalent = None
+        if allow_equivalent_statement:
+            intent = claim_intent(question)
+            if intent and intent.kind in ("owner", "maintainer", "role", "quantity"):
+                equivalent = _match_value(_patterns(intent), _Sentence(body + ".", 0, len(body)+1, True))
+            elif intent and intent.kind == "collection_owner":
+                # A complete conclusion is permitted only for the exact
+                # independently proven chain and every required citation.
+                target = phrase(intent.subject)
+                patterns = (
+                    rf"(?P<value>{_PERSON})\s+owns\s+the\s+collection\s+used\s+by\s+(?:the\s+)?{target}",
+                    rf"the\s+collection\s+used\s+by\s+(?:the\s+)?{target}\s+is\s+owned\s+by\s+(?P<value>{_PERSON})",
+                )
+                equivalent = _match_value(patterns, _Sentence(body + ".", 0, len(body)+1, True))
+        if equivalent is None or _key(equivalent, proof.numeric) != _key(proof.value, proof.numeric):
+            return result("contradicted", "Generated value does not match the independently established proof.")
     return result("supported", "Generated value matches a complete bounded source proof.",
                   [available[identifier] for identifier in ids], proof.value)
 

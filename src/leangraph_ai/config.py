@@ -280,6 +280,18 @@ class IntelligentRAGConfig(RAGConfig):
     # Auto-only, active-catalog-checked deterministic publication.
     proof_first_enabled: bool = False
 
+    # Opt-in bounded adjacent-sentence windows for non-proof generation.
+    context_windows_enabled: bool = False
+
+    # Add content-free status diagnostics without changing routing decisions.
+    detailed_inference_enabled: bool = False
+
+    # Bounded active-catalog proof recovery in explicitly authorized Auto QA.
+    generalized_proofs_enabled: bool = False
+
+    # Only normalize complete, independently proven statements with citations.
+    generated_equivalence_enabled: bool = False
+
 
 @dataclass(frozen=True, slots=True)
 class GraphConfig:

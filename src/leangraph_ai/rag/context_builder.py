@@ -115,9 +115,26 @@ class ContextBuilder:
         self,
         candidate: Evidence,
         selected: list[Evidence],
+        *,
+        allow_distinct_spans: bool = False,
     ) -> bool:
 
         for previous in selected:
+
+            if allow_distinct_spans:
+                # Only discard a span whose exact text is already included
+                # under the same provenance. Disjoint facts in a chunk are
+                # not duplicates. Partially overlapping windows are not
+                # equivalent either. The existing budget still bounds both.
+                a, b = candidate.citation, previous.citation
+                same_source = (a.document_id, a.filename, a.document_version,
+                               a.content_hash, a.page_number, a.chunk_id) == (
+                               b.document_id, b.filename, b.document_version,
+                               b.content_hash, b.page_number, b.chunk_id)
+                if (same_source and b.start_char <= a.start_char < a.end_char <= b.end_char
+                        and previous.text[a.start_char-b.start_char:a.end_char-b.start_char] == candidate.text):
+                    return True
+                continue
 
             if (
                 candidate.citation.chunk_id

@@ -697,6 +697,7 @@ class Runtime:
             config=IntelligentRAGConfig(
 
                 generation_enabled=False,
+                detailed_inference_enabled=True,
             ),
         )
 
@@ -1183,6 +1184,10 @@ class Runtime:
                         generation_enabled=True,
                         verified_claim_recovery=True,
                         proof_first_enabled=True,
+                        context_windows_enabled=True,
+                        detailed_inference_enabled=True,
+                        generalized_proofs_enabled=True,
+                        generated_equivalence_enabled=True,
                     ),
                 )
 

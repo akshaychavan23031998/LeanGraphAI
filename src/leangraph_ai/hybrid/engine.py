@@ -778,6 +778,10 @@ class HybridEngine:
     # Graph execution
     # =================================================================
 
+    def _graph_detail(self, code):
+        if getattr(getattr(self.vector, "config", None), "detailed_inference_enabled", False) is True:
+            record_inference(code)
+
     def _graph(self, question, plan):
         """Execute bounded source-backed graph traversal."""
 
@@ -815,6 +819,8 @@ class HybridEngine:
         )
 
         if len(nodes) != 1:
+            self._graph_detail(InferenceCode.GRAPH_ENTITY_AMBIGUOUS if nodes
+                               else InferenceCode.GRAPH_ENTITY_NOT_FOUND)
 
             return replace(
                 base,
@@ -1012,6 +1018,8 @@ class HybridEngine:
         # -------------------------------------------------------------
 
         if len(endpoints) != 1:
+            self._graph_detail(InferenceCode.GRAPH_MULTIPLE_ENDPOINTS if paths
+                               else InferenceCode.GRAPH_NO_QUALIFYING_PATH)
 
             return replace(
                 base,
@@ -1416,11 +1424,47 @@ class HybridEngine:
                 else None
             )
 
+            if graph_result is not None and graph_result.status == "incomplete":
+                self._graph_detail(InferenceCode.GRAPH_TRAVERSAL_INCOMPLETE)
+
             if (self.extended_facts and self.literal_lookup_enabled and mode == 'auto'
                     and literal is None and graph_result.status in ('unresolved', 'unsupported', 'answered')):
                 from .fact_lookup import lookup_fact
                 literal, extra_scanned = lookup_fact(self, question)
                 scanned += extra_scanned
+
+            # Optional source-proof recovery is not a graph answer and does
+            # not change persisted graph facts. Preserve existing literal
+            # answers/uncertainty, graph conflicts, ambiguous identities,
+            # incomplete traversals and explicit-mode behavior.
+            if (mode == "auto" and allow_generation and self.extended_facts
+                    and literal is None and graph_result.status in ("unresolved", "unsupported")
+                    and not graph_result.paths
+                    and self.vector.config.generation_enabled
+                    and getattr(self.vector.config, "proof_first_enabled", False)
+                    and getattr(self.vector.config, "generalized_proofs_enabled", False)
+                    and getattr(self.vector.config, "trusted_scope", None) is None):
+                from leangraph_ai.rag.bounded_claims import parse_plan, prove_active_catalog
+                if parse_plan(question) is not None:
+                    record_inference(InferenceCode.BOUNDED_PROOF_ATTEMPTED)
+                    proof, proof_scanned = prove_active_catalog(question, self.chunks)
+                    scanned += proof_scanned
+                    self._check()
+                    if (proof.status == "supported" and proof.sources
+                            and len(proof.sources) <= min(self.max_evidence, self.vector.config.max_context_chunks)
+                            and sum(len(s.text.encode("utf-8")) for s in proof.sources) <= self.max_evidence_bytes):
+                        literal = HybridResult(question, "auto", "answered", proof.value,
+                            self._fuse(literal_items=proof.sources), reason=proof.reason)
+                        record_inference(InferenceCode.BOUNDED_PROOF_ANSWER)
+                    elif proof.status == "conflicting":
+                        literal = HybridResult(question, "auto", "conflict", ABSTENTION_TEXT, reason=proof.reason)
+                        record_inference(InferenceCode.BOUNDED_PROOF_CONFLICT)
+                    else:
+                        # A failed new proof never authorizes generation or
+                        # weakens an existing terminal policy. Legacy routes
+                        # still decide what can be recovered safely.
+                        record_inference(InferenceCode.BOUNDED_PROOF_INSUFFICIENT
+                                         if proof.status == "insufficient" else InferenceCode.BOUNDED_PROOF_UNVERIFIED)
 
             # ---------------------------------------------------------
             # Stage 4 — Explicit graph-only mode

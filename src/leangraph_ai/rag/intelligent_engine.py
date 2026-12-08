@@ -54,6 +54,11 @@ class IntelligentRAGEngine(RAGEngine):
         if type(getattr(config, "proof_first_enabled", False)) is not bool:
             raise ConfigurationError("proof_first_enabled must be boolean.")
 
+        for flag in ("context_windows_enabled", "detailed_inference_enabled",
+                     "generalized_proofs_enabled", "generated_equivalence_enabled"):
+            if type(getattr(config, flag, False)) is not bool:
+                raise ConfigurationError(f"{flag} must be boolean.")
+
         super().__init__(
             document_search=document_search,
             model_registry=model_registry,
@@ -66,6 +71,7 @@ class IntelligentRAGEngine(RAGEngine):
         self.selector = PassageSelector(
             reranker=self.reranker,
             max_passages=config.max_context_chunks,
+            context_windows_enabled=getattr(config, "context_windows_enabled", False),
         )
 
         self.extractor = DeterministicFactExtractor()
@@ -73,6 +79,21 @@ class IntelligentRAGEngine(RAGEngine):
         self.validator = AnswerSupportValidator(
             extractor=self.extractor
         )
+
+    def _detail(self, code):
+        if getattr(self.config, "detailed_inference_enabled", False):
+            record_inference(code)
+
+    def _validation_detail(self, status):
+        code = {
+            "invalid_citations": InferenceCode.VALIDATION_INVALID_CITATIONS,
+            "contradicted": InferenceCode.VALIDATION_CONTRADICTED,
+            "insufficient": InferenceCode.VALIDATION_INSUFFICIENT,
+            "conflicting": InferenceCode.VALIDATION_CONFLICTING,
+            "unverified": InferenceCode.VALIDATION_UNVERIFIED,
+        }.get(status)
+        if code is not None:
+            self._detail(code)
 
     def _abstain(
         self,
@@ -136,6 +157,7 @@ class IntelligentRAGEngine(RAGEngine):
 
         if not result.accepted:
 
+            self._validation_detail(result.status)
             return self._abstain(
                 request,
                 retrieval,
@@ -172,6 +194,10 @@ class IntelligentRAGEngine(RAGEngine):
         builder = self.context_builder
 
         selected = []
+        allow_distinct_spans = (not proof_mode and getattr(self.config, "context_windows_enabled", False))
+        omitted_redundant = False
+        omitted_budget = False
+        count_limit = False
 
         def messages_for(items):
             messages = builder._messages(query, items)
@@ -198,12 +224,15 @@ class IntelligentRAGEngine(RAGEngine):
                 len(selected)
                 >= self.config.max_context_chunks
             ):
+                count_limit = True
                 break
 
             if builder._is_redundant(
                 item,
                 selected,
+                allow_distinct_spans=allow_distinct_spans,
             ):
+                omitted_redundant = True
                 continue
 
             candidate = replace(
@@ -222,10 +251,18 @@ class IntelligentRAGEngine(RAGEngine):
                 builder._measure(proposed_messages)
                 > self.config.max_prompt_bytes
             ):
+                omitted_budget = True
                 continue
 
             selected = proposed
             messages = proposed_messages
+
+        if omitted_redundant:
+            self._detail(InferenceCode.CONTEXT_REDUNDANCY_OMISSION)
+        if omitted_budget:
+            self._detail(InferenceCode.CONTEXT_BYTE_BUDGET_OMISSION)
+        if count_limit:
+            self._detail(InferenceCode.CONTEXT_COUNT_LIMIT)
 
         return ContextPackage(
             messages=messages,
@@ -349,6 +386,11 @@ class IntelligentRAGEngine(RAGEngine):
                    value=fact.value, fact_count=len(fact.facts or []),
                    facts=[{'value':item.value, 'citation':asdict(item.evidence.citation)}
                           for item in (fact.facts or [])[:100]])
+
+        if fact.status == "unsupported":
+            self._detail(InferenceCode.FACT_EXTRACTION_UNSUPPORTED)
+        elif fact.status == "insufficient":
+            self._detail(InferenceCode.FACT_EXTRACTION_INSUFFICIENT)
 
         if fact.status == "conflicting":
 
@@ -521,6 +563,8 @@ class IntelligentRAGEngine(RAGEngine):
             ) * 1000
 
             if passages:
+                if getattr(self.selector, "context_windows_enabled", False):
+                    self._detail(InferenceCode.CONTEXT_WINDOWS_SELECTED)
 
                 candidates = [
                     item.evidence
@@ -616,6 +660,14 @@ class IntelligentRAGEngine(RAGEngine):
         ) as exc:
 
             record_inference(InferenceCode.GENERATION_UNAVAILABLE)
+            if isinstance(exc, ModelNotFoundError):
+                self._detail(InferenceCode.GENERATION_MODEL_NOT_FOUND)
+            elif isinstance(exc, ResourceLimitError):
+                self._detail(InferenceCode.GENERATION_RESOURCE_LIMIT)
+            elif isinstance(exc, ModelProviderError):
+                self._detail(InferenceCode.GENERATION_PROVIDER_ERROR)
+            elif isinstance(exc, ConfigurationError):
+                self._detail(InferenceCode.GENERATION_CONFIGURATION_ERROR)
             if proof is not None:
                 return self._abstain(request, retrieval, metrics,
                                      "Verified claim generation is unavailable.")
@@ -685,7 +737,8 @@ class IntelligentRAGEngine(RAGEngine):
             return response
 
         if proof is not None:
-            validation = validate_generated_claim(request.query, answer, context.evidence, original)
+            validation = validate_generated_claim(request.query, answer, context.evidence, original,
+                allow_equivalent_statement=getattr(self.config, "generated_equivalence_enabled", False))
             record_inference(InferenceCode.CLAIM_PROOF_ACCEPTED if validation.accepted
                              else InferenceCode.CLAIM_PROOF_REJECTED)
         else:
@@ -704,6 +757,7 @@ class IntelligentRAGEngine(RAGEngine):
         if not validation.accepted:
 
             record_inference(InferenceCode.GENERATED_VALIDATION_REJECTED)
+            self._validation_detail(validation.status)
             if proof is not None:
                 response = self._abstain(request, retrieval, metrics,
                                          validation.reason, validation.status)
@@ -746,6 +800,10 @@ class IntelligentRAGEngine(RAGEngine):
 
             return response
 
+        if proof is not None and getattr(self.config, "generated_equivalence_enabled", False):
+            # Publish the canonical value only after the actual generated
+            # proposition and its complete citations have been verified.
+            answer = proof.value + " " + " ".join(f"[{c.citation_id}]" for c in validation.citations)
         record_inference(InferenceCode.GENERATED_VALIDATION_ACCEPTED)
         return RAGResponse(
             query=request.query,
