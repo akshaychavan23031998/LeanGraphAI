@@ -7,12 +7,14 @@ promotes a retrieved name/number just because it appears in the source.
 Consistency is checked over the supplied retrieved candidates, not the entire
 corpus. Unrecognized assertions and ambiguous contextual references fail closed.
 """
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 import re
 from time import perf_counter
 
 from leangraph_ai.extraction.sentence_splitter import SentenceSplitter
-from leangraph_ai.retrieval.citations import Evidence
+from leangraph_ai.retrieval.citations import Citation, Evidence
 from leangraph_ai.retrieval.question_intent import direct_intent
 from leangraph_ai.retrieval.validation import AnswerSupportValidator, ValidationResult
 
@@ -21,6 +23,9 @@ MAX_CHUNK_CHARS = 20_000
 MAX_TOTAL_CHARS = 128_000
 MAX_QUESTION_CHARS = 1024
 MAX_ANSWER_CHARS = 512
+MAX_CATALOG_CHUNKS = 256
+MAX_CATALOG_CHARS = 1_000_000
+MAX_CATALOG_PAGE_CHARS = 40_000
 
 _PERSON = r"(?-i:[A-Z][a-z]+(?:[-'’][A-Z][a-z]+)*(?:\s+[A-Z][a-z]+(?:[-'’][A-Z][a-z]+)*){1,3})"
 # Units are exact, case-sensitive strings. No scaling or conversion.
@@ -266,7 +271,7 @@ def _contextual_role(intent, parent, previous, current):
     return " ".join(role["value"].split())
 
 
-def _scan(intent, evidence):
+def _scan(intent, evidence, *, strict_references=False):
     matches = []
     uncertain = False
     patterns = _patterns(intent)
@@ -311,6 +316,14 @@ def _scan(intent, evidence):
             elif previous is not None and intent.kind == "role" and contains(previous.text, intent.subject) and _cue(intent, sentence.text):
                 if _adjacent(parent, previous, sentence):
                     uncertain = True
+            elif (strict_references and contains(parent.text, intent.subject)
+                  and _cue(intent, sentence.text)
+                  and (re.search(r"\b(?:it|its|they|their|this|that)\b", sentence.text, re.I)
+                       or (intent.kind in ("quantity", "role") and re.match(
+                           rf"(?:the\s+)?{phrase(intent.attribute)}\b", sentence.text, re.I)))):
+                # An unresolved reference on a page mentioning the subject
+                # may be competing evidence. Do not guess its antecedent.
+                uncertain = True
     return matches, uncertain
 
 
@@ -474,3 +487,133 @@ def validate_generated_claim(question, answer, context, original):
         return result("contradicted", "Generated value does not match the independently established proof.")
     return result("supported", "Generated value matches a complete bounded source proof.",
                   [available[identifier] for identifier in ids], proof.value)
+
+
+# The active catalog is bound by HybridEngine for exactly one vector call.
+# A standalone engine cannot assert active publication merely from retrieval.
+_ACTIVE_REVIEW = ContextVar("leangraph_active_claim_review", default=None)
+
+
+@contextmanager
+def bind_active_claim_review(engine, review):
+    token = _ACTIVE_REVIEW.set((engine, review))
+    try:
+        yield
+    finally:
+        _ACTIVE_REVIEW.reset(token)
+
+
+def review_active_claim(engine, request, retrieval, original, proof):
+    binding = _ACTIVE_REVIEW.get()
+    if binding is None or binding[0] is not engine:
+        return ClaimProof("unverified", "Active source catalog is unavailable for proof publication.")
+    return binding[1](request, retrieval, original, proof)
+
+
+def _catalog_pages(chunks):
+    """Reconstruct contiguous indexed page windows solely for consistency scans.
+
+    Overlaps must agree byte-for-character; gaps are not silently filled.
+    These synthetic scan windows must NEVER be used as returned citations.
+    The active chunk catalog is not a guarantee of full original PDF coverage.
+    """
+    if not 0 < len(chunks) <= MAX_CATALOG_CHUNKS:
+        return None
+    groups = {}
+    total = 0
+    for chunk in chunks.values():
+        total += len(chunk.text)
+        if (total > MAX_CATALOG_CHARS or not 0 < len(chunk.text) <= MAX_CHUNK_CHARS
+                or chunk.start_char < 0 or chunk.end_char - chunk.start_char != len(chunk.text)):
+            return None
+        key = (chunk.document_id, chunk.document_version, chunk.content_hash,
+               chunk.filename, chunk.page_number)
+        groups.setdefault(key, []).append(chunk)
+    pages = []
+    for index, (key, group) in enumerate(sorted(groups.items()), 1):
+        group.sort(key=lambda c: (c.start_char, c.end_char, c.id))
+        first = group[0]
+        start, end, text = first.start_char, first.end_char, first.text
+        for chunk in group[1:]:
+            if chunk.start_char > end:
+                return None
+            overlap = min(end, chunk.end_char) - chunk.start_char
+            left = chunk.start_char - start
+            if text[left:left + overlap] != chunk.text[:overlap]:
+                return None
+            if chunk.end_char > end:
+                text += chunk.text[overlap:]
+                end = chunk.end_char
+            if len(text) > MAX_CATALOG_PAGE_CHARS:
+                return None
+        doc, version, digest, filename, page = key
+        pages.append(Evidence(text, 0.0, Citation(f"S{index}", doc, filename, page,
+                             version, digest, f"scan-only-{index}", start, end)))
+    return pages
+
+
+def verify_catalog_claim(question, original, proof, chunks):
+    """Verify candidate provenance and compare against all bounded active chunks.
+
+    This checks recognized relations and uncertainty cues, not unrestricted
+    entailment or all possible paraphrases. Exceeding a budget, unknown scope,
+    incomplete proof, conflicting pages or incompatible overlaps fail closed.
+    Only the original retrieved, independently proven spans are publishable.
+    """
+    fresh = prepare_claim_proof(question, original)
+    if (proof.status != "supported" or fresh.status != "supported"
+            or proof.value != fresh.value or proof.numeric != fresh.numeric
+            or proof.sources != fresh.sources):
+        return ClaimProof("unverified", "Candidate proof could not be reproduced.")
+    for item in [*original, *fresh.sources]:
+        c = item.citation
+        chunk = chunks.get(c.chunk_id)
+        if (chunk is None or (c.document_id, c.document_version, c.content_hash,
+                c.filename, c.page_number) != (chunk.document_id, chunk.document_version,
+                chunk.content_hash, chunk.filename, chunk.page_number)):
+            return ClaimProof("invalid_citations", "Claim evidence is outside the active source catalog.")
+        left, right = c.start_char - chunk.start_char, c.end_char - chunk.start_char
+        if not 0 <= left < right <= len(chunk.text) or chunk.text[left:right] != item.text:
+            return ClaimProof("invalid_citations", "Claim evidence differs from the active source catalog.")
+    pages = _catalog_pages(chunks)
+    if pages is None:
+        return ClaimProof("unverified", "Active catalog consistency budget or coverage check failed.")
+    intent = claim_intent(question)
+    if intent is None:
+        return ClaimProof("unverified", "Claim is outside the bounded consistency grammar.")
+    relations = [intent]
+    if intent.kind == "collection_owner":
+        first = ClaimIntent("uses_collection", intent.subject)
+        status, edge = _choose(*_scan(first, original), numeric=True)
+        if status != "supported":
+            return ClaimProof("unverified", "Collection identity could not be reproduced.")
+        relations = [first, ClaimIntent("owner", edge.value, exact_subject=True)]
+
+    def page_span(item):
+        c = item.citation
+        # Scan-only page windows have synthetic chunk IDs. Exact document,
+        # version, page, offsets and text still must match the retrieved proof.
+        return (c.document_id, c.document_version, c.content_hash, c.filename,
+                c.page_number, c.start_char, c.end_char, item.text)
+
+    for relation in relations:
+        numeric = relation.kind in ("quantity", "uses_collection")
+        local_status, local_match = _choose(*_scan(relation, original), numeric=numeric)
+        if local_status != "supported":
+            return ClaimProof("unverified", "Required proof edge could not be reproduced.")
+        global_matches, uncertain = _scan(relation, pages, strict_references=True)
+        # A correction on another indexed page of the same document can
+        # invalidate an otherwise affirmative assertion. This is deliberately
+        # conservative and limited to recognized correction/relation cues.
+        subject_docs = {p.citation.document_id for p in pages if contains(p.text, relation.subject)}
+        uncertain = uncertain or any(p.citation.document_id in subject_docs
+            and _CORRECTION.search(p.text) and _cue(relation, p.text) for p in pages)
+        global_status, global_match = _choose(global_matches, uncertain, numeric=numeric)
+        if global_status != "supported":
+            return ClaimProof(global_status, "Active catalog contains competing, uncertain or incomplete claim evidence.")
+        if _key(global_match.value, numeric) != _key(local_match.value, numeric):
+            return ClaimProof("conflicting", "Retrieved proof disagrees with the active catalog.")
+        if not any(_key(m.value, numeric) == _key(local_match.value, numeric)
+                   and page_span(m.source) == page_span(local_match.source) for m in global_matches):
+            return ClaimProof("unverified", "Retrieved proof span is not complete in the active page context.")
+    return replace(fresh, reason="Complete bounded source proof checked against the active indexed catalog.")

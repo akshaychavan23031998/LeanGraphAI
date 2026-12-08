@@ -43,6 +43,9 @@ class InferenceCode(str, Enum):
     CLAIM_PROOF_CONTEXT_INCOMPLETE = "claim_proof_context_incomplete"
     CLAIM_PROOF_ACCEPTED = "claim_proof_accepted"
     CLAIM_PROOF_REJECTED = "claim_proof_rejected"
+    PROOF_FIRST_REVIEW = "proof_first_review"
+    PROOF_FIRST_REJECTED = "proof_first_rejected"
+    PROOF_FIRST_ANSWER = "proof_first_answer"
 
 
 @dataclass(frozen=True, slots=True)

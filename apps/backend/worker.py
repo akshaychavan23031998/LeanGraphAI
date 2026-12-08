@@ -1182,6 +1182,7 @@ class Runtime:
 
                         generation_enabled=True,
                         verified_claim_recovery=True,
+                        proof_first_enabled=True,
                     ),
                 )
 

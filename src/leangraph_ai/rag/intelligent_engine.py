@@ -28,7 +28,8 @@ from leangraph_ai.retrieval.diagnostics import active, record
 
 from .claim_support import (claim_intent, prepare_claim_proof,
                             proof_context_complete, validate_generated_claim,
-                            collection_recovery_target, merge_recovery_evidence)
+                            collection_recovery_target, merge_recovery_evidence,
+                            review_active_claim)
 from .context_builder import ABSTENTION_TEXT
 from .engine import RAGEngine
 from .inference_policy import InferenceCode, record_inference
@@ -49,6 +50,9 @@ class IntelligentRAGEngine(RAGEngine):
         config = config or IntelligentRAGConfig()
         if type(getattr(config, "verified_claim_recovery", False)) is not bool:
             raise ConfigurationError("verified_claim_recovery must be boolean.")
+
+        if type(getattr(config, "proof_first_enabled", False)) is not bool:
+            raise ConfigurationError("proof_first_enabled must be boolean.")
 
         super().__init__(
             document_search=document_search,
@@ -447,6 +451,31 @@ class IntelligentRAGEngine(RAGEngine):
                                      candidate_proof.status if candidate_proof.status != "unsupported" else "unverified")
             proof = candidate_proof
             record_inference(InferenceCode.CLAIM_PROOF_READY)
+            if (getattr(self.config, "proof_first_enabled", False)
+                    and self.config.deterministic_enabled and request.mode == "auto"):
+                record_inference(InferenceCode.PROOF_FIRST_REVIEW)
+                started = perf_counter()
+                reviewed = review_active_claim(self, request, retrieval, original, proof)
+                metrics.validation_time_ms += (perf_counter() - started) * 1000
+                if reviewed.status != "supported":
+                    record_inference(InferenceCode.PROOF_FIRST_REJECTED)
+                    return self._abstain(request, retrieval, metrics,
+                                         reviewed.reason, reviewed.status)
+                selected = [replace(item, citation=replace(item.citation, citation_id=f"S{i}"))
+                            for i, item in enumerate(reviewed.sources, 1)]
+                if (len(selected) > self.config.max_context_chunks
+                        or not proof_context_complete(reviewed, selected, original)):
+                    record_inference(InferenceCode.PROOF_FIRST_REJECTED)
+                    return self._abstain(request, retrieval, metrics,
+                                         "Complete reviewed proof cannot be published.", "invalid_citations")
+                record_inference(InferenceCode.PROOF_FIRST_ANSWER)
+                return RAGResponse(query=request.query,
+                    answer=reviewed.value + " " + " ".join(f"[{item.citation.citation_id}]" for item in selected),
+                    route="deterministic", reason=reviewed.reason,
+                    corpus_version=retrieval.corpus_version,
+                    citations=[item.citation for item in selected], evidence=selected,
+                    retrieval_source=retrieval.source, citation_status="identifiers_validated",
+                    validation_status="supported", metrics=metrics)
 
         if (
             self.config.abstain_on_unresolved_scoped_fact

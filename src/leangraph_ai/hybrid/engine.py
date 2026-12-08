@@ -1056,6 +1056,18 @@ class HybridEngine:
     # Vector execution
     # =================================================================
 
+    def _review_active_claim(self, request, retrieval, original, proof):
+        from leangraph_ai.rag.claim_support import ClaimProof, verify_catalog_claim
+
+        self._check()
+        if (request.document_ids is not None or retrieval.query != request.query
+                or retrieval.corpus_version != self.snapshot.corpus_version
+                or retrieval.approximate):
+            return ClaimProof("unverified", "Claim retrieval does not match the active publication scope.")
+        result = verify_catalog_claim(request.query, original, proof, self.chunks)
+        self._check()
+        return result
+
     def _vector(
         self,
         question,
@@ -1085,12 +1097,15 @@ class HybridEngine:
                 "or explicitly opt in."
             )
 
-        response = self.vector.ask(
-            RAGRequest(
-                question,
-                mode="auto",
+        from leangraph_ai.rag.claim_support import bind_active_claim_review
+
+        with bind_active_claim_review(self.vector, self._review_active_claim):
+            response = self.vector.ask(
+                RAGRequest(
+                    question,
+                    mode="auto",
+                )
             )
-        )
 
         if (
             response.query != question

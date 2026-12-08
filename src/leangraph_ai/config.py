@@ -277,6 +277,9 @@ class IntelligentRAGConfig(RAGConfig):
     # Opt-in pilot: independently provable scoped claims only.
     verified_claim_recovery: bool = False
 
+    # Auto-only, active-catalog-checked deterministic publication.
+    proof_first_enabled: bool = False
+
 
 @dataclass(frozen=True, slots=True)
 class GraphConfig:
