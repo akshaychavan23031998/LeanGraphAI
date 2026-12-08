@@ -30,6 +30,17 @@ def test_context_rules(text,expected):
     assert not result.relationships
 
 
+def test_generic_grammar_is_not_promoted_to_named_entities():
+    result = extract('The changing model uses the fictional service. The embedding model is Nova-7.')
+    assert [(e.text, e.entity_type) for e in result.entities] == [('Nova-7', 'model')]
+
+
+def test_unfamiliar_pipeline_and_model_names_are_retained():
+    result = extract('The Orion Pipeline uses the Atlas-Embed embedding model.')
+    assert [(e.text, e.entity_type) for e in result.entities] == [
+        ('Orion Pipeline', 'component'), ('Atlas-Embed', 'model')]
+
+
 def test_vocabulary_case_and_wrap():
     result=extract('CEDAR\nSEARCH works.', (VocabularyEntry('Cedar Search','project'),))
     assert result.entities[0].text == 'CEDAR\nSEARCH'

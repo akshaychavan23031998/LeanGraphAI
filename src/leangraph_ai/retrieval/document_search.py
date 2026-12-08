@@ -1,5 +1,7 @@
 """Cache-aware multi-document evidence retrieval."""
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from time import perf_counter
 
@@ -80,6 +82,7 @@ class DocumentSearch:
         self._cache = None
 
         self._generation = None
+        self._inspection = ContextVar("document_search_inspection", default=None)
 
     def _get_cache(self, snapshot) -> CacheEngine:
 
@@ -138,6 +141,26 @@ class DocumentSearch:
         self._generation = generation
 
         return self._cache
+
+    @contextmanager
+    def capture_retrieval(self):
+        """Ephemeral capture for a single local inspector request."""
+        if self._inspection.get() is not None:
+            raise RetrievalError("Nested retrieval inspection is not supported.")
+        responses = []
+        token = self._inspection.set(responses)
+        try:
+            yield responses
+        finally:
+            self._inspection.reset(token)
+
+    def _capture(self, response):
+        responses = self._inspection.get()
+        if responses is not None:
+            if len(responses) >= 4:
+                raise RetrievalError("Inspection retrieval budget exceeded.")
+            responses.append(response)
+        return response
 
     def search(
         self,
@@ -205,7 +228,7 @@ class DocumentSearch:
 
             if not active_batches:
 
-                return DocumentSearchResponse(
+                return self._capture(DocumentSearchResponse(
                     query=query,
                     evidence=[],
                     source="vector_store",
@@ -215,7 +238,7 @@ class DocumentSearch:
                             perf_counter() - start
                         ) * 1000,
                     ),
-                )
+                ))
 
             # Prevent staged or retired chunks
             # from appearing in search results.
@@ -265,11 +288,11 @@ class DocumentSearch:
                 perf_counter() - start
             ) * 1000
 
-            return DocumentSearchResponse(
+            return self._capture(DocumentSearchResponse(
                 query=query,
                 evidence=evidence,
                 source=response.source,
                 corpus_version=snapshot.corpus_version,
                 metrics=response.metrics,
                 approximate=response.approximate,
-            )
+            ))

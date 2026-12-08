@@ -84,6 +84,7 @@ class AnswerSupportValidator:
             citation.content_hash,
             citation.page_number,
             citation.chunk_id,
+            citation.filename,
             citation.start_char,
             citation.end_char,
         )
@@ -98,7 +99,7 @@ class AnswerSupportValidator:
 
         b = original.citation
 
-        if self._identity(a)[:5] != self._identity(b)[:5]:
+        if self._identity(a)[:6] != self._identity(b)[:6]:
             return False
 
         if (

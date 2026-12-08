@@ -159,7 +159,21 @@ class SemanticSearch:
             )
         )
 
-        return filtered[:request.top_k]
+        selected = filtered[:request.top_k]
+        from .diagnostics import active, record
+        if active():
+            selected_ids = {r.id for r in selected}
+            record('candidate_filter', top_k=request.top_k,
+                   min_similarity=request.min_similarity,
+                   candidate_count=len(results), returned_count=len(selected),
+                   candidates=[{'record_id':r.id,
+                       'similarity':float(r.similarity) if math.isfinite(r.similarity) else None,
+                       'disposition':('nonfinite_score' if not math.isfinite(r.similarity)
+                           else 'below_similarity_threshold' if r.similarity < request.min_similarity
+                           else 'returned' if r.id in selected_ids else 'outside_top_k')}
+                       for r in results[:100]],
+                   truncated=len(results)>100)
+        return selected
 
     def retrieve_candidates(
         self,

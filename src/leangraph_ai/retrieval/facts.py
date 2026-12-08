@@ -1,4 +1,9 @@
-"""Conservative deterministic fact extraction."""
+
+"""Conservative deterministic fact extraction.
+
+Preserves source evidence, decimal numbers, units,
+explicit subject binding and bounded contextual facts.
+"""
 
 import re
 
@@ -6,6 +11,9 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from .citations import Evidence
+from .contextual_facts import scan_contextual_project_role
+from .question_intent import direct_intent, numeric_attribute, NUMERIC_UNITS
+from .explicit_patterns import direct_matches, numeric_matches, uncertain_match
 
 
 FactStatus = Literal[
@@ -21,6 +29,7 @@ class FactQuery:
     attribute: str
     subject: str | None
     question_type: str
+    requested_unit: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,7 +60,9 @@ class DeterministicFactExtractor:
     UNSAFE_VALUES = re.compile(
         r"\b(?:not|unknown|unspecified|possibly|"
         r"probably|might|may|could|former|"
-        r"previous|example|hypothetical)\b",
+        r"previous|example|hypothetical|"
+        r"uncertain|unconfirmed|allegedly|"
+        r"reportedly)\b",
         re.IGNORECASE,
     )
 
@@ -60,6 +71,25 @@ class DeterministicFactExtractor:
         r"(?:\s+[A-Z][\w'’-]*){0,5}$",
         re.UNICODE,
     )
+
+    # A decimal point between digits is not
+    # a sentence boundary.
+    #
+    # Examples:
+    # 0.25
+    # 14.65 MiB
+    # 99.95%
+    #
+    # Sentence punctuation and semicolons still
+    # terminate the extracted value.
+
+    VALUE_PATTERN = (
+        r"(?P<value>"
+        r"(?:[^.!?;\r\n]|(?<=\d)\.(?=\d))+"
+        r")"
+    )
+
+    VALUE_END = r"(?=(?<!\d)\.|\.(?!\d)|[!?]|$)"
 
     def parse(
         self,
@@ -73,6 +103,10 @@ class DeterministicFactExtractor:
             question.strip().split()
         )
 
+        direct = direct_intent(question)
+        if direct is not None:
+            return FactQuery(direct.attribute, direct.subject, "who")
+
         match = self.QUESTION_PATTERN.fullmatch(
             question
         )
@@ -85,6 +119,18 @@ class DeterministicFactExtractor:
         )
 
         attribute = attribute.strip().rstrip("?")
+        requested_unit = None
+        if question_type.lower() == "what":
+            original_attribute = attribute
+            attribute = numeric_attribute(attribute)
+            if attribute != original_attribute:
+                requested_unit = NUMERIC_UNITS[attribute.casefold()]
+            elif subject and attribute.casefold() in NUMERIC_UNITS:
+                unit = NUMERIC_UNITS[attribute.casefold()]
+                match_unit = re.search(rf'\s+in\s+{unit}$', subject.rstrip('?'), re.I)
+                if match_unit:
+                    subject = subject.rstrip('?')[:match_unit.start()]
+                    requested_unit = unit
 
         if not attribute:
             return None
@@ -100,6 +146,7 @@ class DeterministicFactExtractor:
                 else None
             ),
             question_type=question_type.lower(),
+            requested_unit=requested_unit,
         )
 
     @staticmethod
@@ -134,10 +181,87 @@ class DeterministicFactExtractor:
         if question_type == "who":
 
             return bool(
-                self.PERSON_PATTERN.fullmatch(value)
+                self.PERSON_PATTERN.fullmatch(
+                    value
+                )
             )
 
         return True
+
+    def _make_fact(
+        self,
+        query: FactQuery,
+        evidence: Evidence,
+        value: str,
+        start: int,
+        end: int,
+    ) -> ExtractedFact | None:
+
+        text = evidence.text
+        citation = evidence.citation
+
+        if not (
+            0 <= start < end <= len(text)
+        ):
+            return None
+
+        value = " ".join(value.split())
+        if query.requested_unit:
+            number = re.fullmatch(r'([+-]?\d+(?:\.\d+)?)\s+' + re.escape(query.requested_unit), value, re.I)
+            if number:
+                value = number[1]
+            elif not re.fullmatch(r'[+-]?\d+(?:\.\d+)?', value):
+                return None
+            elif query.requested_unit != 'dimensions':
+                # A naked source number does not establish seconds/tokens.
+                return None
+        if query.attribute.casefold() in ('embedding dimension', 'embedding dimensions'):
+            dimension = re.fullmatch(r'(\d+)\s+dimensions?', value, re.I)
+            if dimension:
+                value = dimension[1]
+
+        if query.attribute.casefold() == 'maximum sequence budget' and not query.requested_unit:
+            count = re.fullmatch(r'(\d+)\s+tokens', value, re.I)
+            if count:
+                value = count[1]
+        if not self._valid_value(
+            value,
+            query.question_type,
+        ):
+            return None
+
+        while (
+            start < end
+            and text[start].isspace()
+        ):
+            start += 1
+
+        exact_text = text[start:end]
+
+        if self.UNSAFE_VALUES.search(
+            exact_text
+        ):
+            return None
+
+        source = replace(
+            citation,
+            start_char=(
+                citation.start_char + start
+            ),
+            end_char=(
+                citation.start_char + end
+            ),
+        )
+
+        return ExtractedFact(
+            attribute=query.attribute,
+            value=value,
+            evidence=Evidence(
+                text=exact_text,
+                similarity=evidence.similarity,
+                citation=source,
+            ),
+        )
 
     def _extract_from_evidence(
         self,
@@ -163,9 +287,15 @@ class DeterministicFactExtractor:
 
         patterns = []
 
-        # Explicit subject binding is preferred.
-        # Example: The storage owner of Project Atlas
-        # is Alice Smith.
+        boundary = (
+            r"(?:^\s*|(?<=[.!?])\s+)"
+        )
+
+        value = self.VALUE_PATTERN
+
+        ending = self.VALUE_END
+
+        # Explicit subject binding.
 
         if query.subject:
 
@@ -174,28 +304,25 @@ class DeterministicFactExtractor:
             )
 
             patterns.append(
-                rf"(?:^\s*|(?<=[.!?])\s+)"
+                rf"{boundary}"
                 rf"(?:the\s+)?{attribute}"
                 rf"\s+of\s+{subject}"
                 rf"\s+(?:is|are)\s+"
-                rf"(?P<value>[^.!?;\n]+)"
-                rf"(?=[.!?]|$)"
+                rf"{value}{ending}"
             )
 
-            # Example: Project Atlas's storage owner
-            # is Alice Smith.
+            # Possessive subject binding.
 
             patterns.append(
-                rf"(?:^\s*|(?<=[.!?])\s+)"
+                rf"{boundary}"
                 rf"{subject}['’]s\s+{attribute}"
                 rf"\s+(?:is|are)\s+"
-                rf"(?P<value>[^.!?;\n]+)"
-                rf"(?=[.!?]|$)"
+                rf"{value}{ending}"
             )
 
-        # An implicit subject is accepted only when
-        # the caller explicitly supplies matching
-        # trusted scope, or no subject is requested.
+        # Implicit subject binding requires
+        # matching trusted scope, unless the
+        # question has no explicit subject.
 
         scope_matches = (
             query.subject is None
@@ -209,14 +336,17 @@ class DeterministicFactExtractor:
         if scope_matches:
 
             patterns.append(
-                rf"(?:^\s*|(?<=[.!?])\s+)"
+                rf"{boundary}"
                 rf"(?:the\s+)?{attribute}"
                 rf"\s+(?:is|are)\s+"
-                rf"(?P<value>[^.!?;\n]+)"
-                rf"(?=[.!?]|$)"
+                rf"{value}{ending}"
             )
 
         facts = []
+
+        # ---------------------------------------------------------
+        # Explicit source statements
+        # ---------------------------------------------------------
 
         for pattern in patterns:
 
@@ -226,64 +356,74 @@ class DeterministicFactExtractor:
                 flags=re.IGNORECASE,
             ):
 
-                value = " ".join(
-                    match.group("value").split()
-                )
-
-                if not self._valid_value(
-                    value,
-                    query.question_type,
-                ):
-                    continue
-
                 start = match.start()
                 end = match.end()
-
-                # Remove leading whitespace consumed by
-                # the sentence boundary without changing
-                # the original source text.
-                #
-                # Adjusting the start offset preserves
-                # exact citation provenance and allows
-                # extracted facts to be validated again.
-
-                while start < end and text[start].isspace():
-                    start += 1
 
                 if (
                     end < len(text)
                     and text[end] == "."
                 ):
+
+                    # Never interpret an internal
+                    # decimal point as sentence end.
+
+                    if (
+                        end > 0
+                        and text[end - 1].isdigit()
+                        and end + 1 < len(text)
+                        and text[end + 1].isdigit()
+                    ):
+                        continue
+
                     end += 1
 
-                exact_text = text[start:end]
-
-                if self.UNSAFE_VALUES.search(
-                    exact_text
-                ):
-                    continue
-
-                source = replace(
-                    citation,
-                    start_char=(
-                        citation.start_char + start
-                    ),
-                    end_char=(
-                        citation.start_char + end
-                    ),
+                fact = self._make_fact(
+                    query,
+                    evidence,
+                    match.group("value"),
+                    start,
+                    end,
                 )
 
-                facts.append(
-                    ExtractedFact(
-                        attribute=query.attribute,
-                        value=value,
-                        evidence=Evidence(
-                            text=exact_text,
-                            similarity=evidence.similarity,
-                            citation=source,
-                        ),
-                    )
+                if fact is not None:
+                    facts.append(fact)
+
+        # ---------------------------------------------------------
+        # Conservative contextual project roles
+        # ---------------------------------------------------------
+
+        if (
+            query.subject is not None
+            and query.question_type == "who"
+        ):
+
+            contextual = (
+                scan_contextual_project_role(
+                    text,
+                    query.subject,
+                    query.attribute,
                 )
+            )
+
+            for match in contextual.matches:
+
+                fact = self._make_fact(
+                    query,
+                    evidence,
+                    match.value,
+                    match.start,
+                    match.end,
+                )
+
+                if fact is not None:
+                    facts.append(fact)
+
+        extra = (direct_matches(text, query) if query.question_type == "who"
+                 else numeric_matches(text, query))
+        for value, start, end in extra:
+            fact = self._make_fact(query, evidence, value, start, end)
+            if fact is not None:
+                facts.append(fact)
 
         return facts
 
@@ -312,7 +452,38 @@ class DeterministicFactExtractor:
 
         seen = set()
 
+        contextual_uncertainty = False
+
         for item in evidence:
+
+            citation = item.citation
+
+            if (
+                citation.end_char
+                - citation.start_char
+                != len(item.text)
+            ):
+                continue
+
+            if (
+                query.subject is not None
+                and query.question_type == "who"
+            ):
+
+                contextual = (
+                    scan_contextual_project_role(
+                        item.text,
+                        query.subject,
+                        query.attribute,
+                    )
+                )
+
+                contextual_uncertainty = (
+                    contextual_uncertainty
+                    or contextual.uncertain
+                )
+
+            contextual_uncertainty = contextual_uncertainty or uncertain_match(item.text, query)
 
             facts = self._extract_from_evidence(
                 query,
@@ -343,12 +514,21 @@ class DeterministicFactExtractor:
 
         if not candidates:
 
+            reason = (
+                "No explicit matching fact "
+                "was found in supplied evidence."
+            )
+
+            if contextual_uncertainty:
+
+                reason = (
+                    "The contextual fact is "
+                    "uncertain or unsupported."
+                )
+
             return FactResult(
                 status="insufficient",
-                reason=(
-                    "No explicit matching fact "
-                    "was found in supplied evidence."
-                ),
+                reason=reason,
                 facts=[],
             )
 
@@ -357,13 +537,18 @@ class DeterministicFactExtractor:
             for fact in candidates
         }
 
-        if len(values) != 1:
+        if (
+            len(values) != 1
+            or contextual_uncertainty
+        ):
 
             return FactResult(
                 status="conflicting",
                 reason=(
                     "Multiple different values "
-                    "were found for the attribute."
+                    "or uncertain contextual "
+                    "statements were found "
+                    "for the attribute."
                 ),
                 facts=candidates,
             )

@@ -1,6 +1,6 @@
 """Strict, resource-aware intelligent RAG orchestration."""
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 from time import perf_counter
 
 from leangraph_ai.config import IntelligentRAGConfig
@@ -10,6 +10,7 @@ from leangraph_ai.exceptions import (
     ModelNotFoundError,
     ModelProviderError,
     ResourceLimitError,
+    RetrievalError,
 )
 
 from leangraph_ai.models import GenerationRequest
@@ -23,8 +24,14 @@ from leangraph_ai.retrieval.validation import (
     AnswerSupportValidator,
 )
 
+from leangraph_ai.retrieval.diagnostics import active, record
+
+from .claim_support import (claim_intent, prepare_claim_proof,
+                            proof_context_complete, validate_generated_claim,
+                            collection_recovery_target, merge_recovery_evidence)
 from .context_builder import ABSTENTION_TEXT
 from .engine import RAGEngine
+from .inference_policy import InferenceCode, record_inference
 from .schemas import ContextPackage, RAGMetrics, RAGResponse
 
 
@@ -40,6 +47,8 @@ class IntelligentRAGEngine(RAGEngine):
     ):
 
         config = config or IntelligentRAGConfig()
+        if type(getattr(config, "verified_claim_recovery", False)) is not bool:
+            raise ConfigurationError("verified_claim_recovery must be boolean.")
 
         super().__init__(
             document_search=document_search,
@@ -70,6 +79,7 @@ class IntelligentRAGEngine(RAGEngine):
         status="insufficient",
     ):
 
+        record('abstention', status=status, reason=reason)
         return RAGResponse(
             query=request.query,
             answer=ABSTENTION_TEXT,
@@ -117,6 +127,9 @@ class IntelligentRAGEngine(RAGEngine):
             result.execution_time_ms
         )
 
+        record('answer_validation', status=result.status, reason=result.reason,
+               expected_value=result.expected_value, accepted=result.accepted)
+
         if not result.accepted:
 
             return self._abstain(
@@ -145,6 +158,8 @@ class IntelligentRAGEngine(RAGEngine):
         self,
         query,
         evidence,
+        *,
+        proof_mode=False,
     ):
 
         # Preserve hybrid ordering instead of sorting
@@ -154,10 +169,16 @@ class IntelligentRAGEngine(RAGEngine):
 
         selected = []
 
-        messages = builder._messages(
-            query,
-            selected,
-        )
+        def messages_for(items):
+            messages = builder._messages(query, items)
+            if proof_mode:
+                messages[0] = replace(messages[0], content=(messages[0].content
+                    + " For this request output only the requested value followed by "
+                    "every necessary supplied source identifier, each once. "
+                    "Do not add explanations or other claims."))
+            return messages
+
+        messages = messages_for(selected)
 
         if (
             builder._measure(messages)
@@ -191,10 +212,7 @@ class IntelligentRAGEngine(RAGEngine):
 
             proposed = [*selected, candidate]
 
-            proposed_messages = builder._messages(
-                query,
-                proposed,
-            )
+            proposed_messages = messages_for(proposed)
 
             if (
                 builder._measure(proposed_messages)
@@ -215,9 +233,11 @@ class IntelligentRAGEngine(RAGEngine):
     def _execute(self, request):
 
         decision = self.router.route(request)
+        record('rag_route', route=decision.route, reason=decision.reason)
 
         if decision.route == "metadata":
 
+            record_inference(InferenceCode.METADATA_ONLY)
             return self._metadata(
                 request,
                 decision.metadata_action,
@@ -258,9 +278,13 @@ class IntelligentRAGEngine(RAGEngine):
         )
 
         original = retrieval.evidence
+        if active():
+            record('retrieval', source=retrieval.source, top_k=top_k,
+                   min_similarity=threshold, metrics=asdict(retrieval.metrics))
 
         if not original:
 
+            record_inference(InferenceCode.NO_EVIDENCE)
             return self._abstain(
                 request,
                 retrieval,
@@ -274,13 +298,13 @@ class IntelligentRAGEngine(RAGEngine):
 
             start = perf_counter()
 
-            ranked = [
-                item.evidence
-                for item in self.reranker.rerank(
-                    request.query,
-                    original,
-                )
-            ]
+            ranked_items = self.reranker.rerank(request.query, original)
+            ranked = [item.evidence for item in ranked_items]
+            if active():
+                record('reranking', items=[{'citation':asdict(item.evidence.citation),
+                       'semantic_score':item.semantic_score, 'lexical_score':item.lexical_score,
+                       'phrase_score':item.phrase_score, 'combined_score':item.combined_score}
+                       for item in ranked_items[:100]])
 
             metrics.reranking_time_ms = (
                 perf_counter() - start
@@ -295,6 +319,7 @@ class IntelligentRAGEngine(RAGEngine):
             ).startswith(self.router.EVIDENCE_PREFIXES)
         ):
 
+            record_inference(InferenceCode.EVIDENCE_ONLY)
             return self._extractive(
                 request,
                 retrieval,
@@ -315,8 +340,15 @@ class IntelligentRAGEngine(RAGEngine):
             perf_counter() - start
         ) * 1000
 
+        if active():
+            record('fact_extraction', status=fact.status, reason=fact.reason,
+                   value=fact.value, fact_count=len(fact.facts or []),
+                   facts=[{'value':item.value, 'citation':asdict(item.evidence.citation)}
+                          for item in (fact.facts or [])[:100]])
+
         if fact.status == "conflicting":
 
+            record_inference(InferenceCode.CONFLICTING_FACTS)
             return self._abstain(
                 request,
                 retrieval,
@@ -334,6 +366,7 @@ class IntelligentRAGEngine(RAGEngine):
             and fact.status == "supported"
         ):
 
+            record_inference(InferenceCode.DETERMINISTIC_FAST_PATH)
             return self._validated_answer(
                 request,
                 retrieval,
@@ -343,13 +376,88 @@ class IntelligentRAGEngine(RAGEngine):
 
         parsed = self.extractor.parse(request.query)
 
+        # Preserve legacy conflict/uncertainty decisions. Only the new,
+        # explicitly enabled recovery path can supersede an ordinary
+        # deterministic miss. The original extractor has no typed
+        # uncertainty flag for an insufficient result; unknown reasons fail
+        # closed rather than being interpreted as permission to generate.
+        proof = None
+        if (getattr(self.config, "verified_claim_recovery", False)
+                and self.config.generation_enabled
+                and (fact.status == "unsupported" or (
+                    fact.status == "insufficient" and fact.reason ==
+                    "No explicit matching fact was found in supplied evidence."))
+                and claim_intent(request.query) is not None):
+            started = perf_counter()
+            candidate_proof = prepare_claim_proof(request.query, original)
+            target = (collection_recovery_target(request.query, original)
+                      if candidate_proof.status == "insufficient" else None)
+            metrics.validation_time_ms += (perf_counter() - started) * 1000
+            if target is not None:
+                # One follow-up on a proven collection identifier. Preserve
+                # the original candidates, scope, threshold and corpus version.
+                # Never use an LLM-generated retrieval query or semantic cache.
+                expansion_query = f"Who owns {target}?"
+                record_inference(InferenceCode.CLAIM_EXPANSION_ATTEMPTED)
+                try:
+                    expanded = self.document_search.search(
+                        query=expansion_query, top_k=min(top_k, 8),
+                        min_similarity=threshold, document_ids=request.document_ids,
+                        allow_semantic_cache=False,
+                    )
+                except (RetrievalError, ResourceLimitError):
+                    record_inference(InferenceCode.CLAIM_EXPANSION_REJECTED)
+                    return self._abstain(request, retrieval, metrics,
+                                         "Bounded evidence expansion failed.")
+                metrics.retrieval_time_ms += expanded.metrics.execution_time_ms
+                metrics.embedding_calls += expanded.metrics.embedding_calls
+                metrics.vector_store_queries += expanded.metrics.vector_store_queries
+                if (expanded.query != expansion_query
+                        or expanded.corpus_version != retrieval.corpus_version
+                        or expanded.approximate
+                        or (request.document_ids is not None and any(
+                            item.citation.document_id not in request.document_ids
+                            for item in expanded.evidence))):
+                    record_inference(InferenceCode.CLAIM_EXPANSION_REJECTED)
+                    return self._abstain(request, retrieval, metrics,
+                                         "Expanded evidence does not match the active query scope.")
+                started = perf_counter()
+                merged = merge_recovery_evidence(original, expanded.evidence)
+                if merged is None:
+                    record_inference(InferenceCode.CLAIM_EXPANSION_REJECTED)
+                    return self._abstain(request, retrieval, metrics,
+                                         "Expanded evidence failed provenance or budget checks.",
+                                         "invalid_citations")
+                original = merged
+                metrics.evidence_chunks = len(original)
+                candidate_proof = prepare_claim_proof(request.query, original)
+                metrics.validation_time_ms += (perf_counter() - started) * 1000
+                record_inference(InferenceCode.CLAIM_EXPANSION_COMPLETED)
+                record('claim_expansion', source=expanded.source,
+                       returned_count=len(expanded.evidence),
+                       merged_count=len(original), metrics=asdict(expanded.metrics))
+            record('claim_proof', status=candidate_proof.status,
+                   reason=candidate_proof.reason,
+                   source_count=len(candidate_proof.sources))
+            if candidate_proof.status != "supported":
+                record_inference(InferenceCode.CLAIM_PROOF_CONFLICT if candidate_proof.status == "conflicting"
+                                 else InferenceCode.CLAIM_PROOF_UNAVAILABLE)
+                return self._abstain(request, retrieval, metrics,
+                                     candidate_proof.reason,
+                                     candidate_proof.status if candidate_proof.status != "unsupported" else "unverified")
+            proof = candidate_proof
+            record_inference(InferenceCode.CLAIM_PROOF_READY)
+
         if (
             self.config.abstain_on_unresolved_scoped_fact
             and parsed is not None
             and parsed.subject is not None
             and fact.status == "insufficient"
+            and proof is None
         ):
 
+            # Default strict gate: no independent complete proof, no recovery.
+            record_inference(InferenceCode.SCOPED_FACT_UNRESOLVED)
             return self._abstain(
                 request,
                 retrieval,
@@ -358,7 +466,8 @@ class IntelligentRAGEngine(RAGEngine):
             )
 
         if not self.config.generation_enabled:
-
+            record_inference(InferenceCode.GENERATION_DISABLED)
+            record('extractive_fallback', reason='Generative inference is disabled.')
             return self._extractive(
                 request,
                 retrieval,
@@ -367,9 +476,9 @@ class IntelligentRAGEngine(RAGEngine):
                 "Generative inference is disabled.",
             )
 
-        candidates = ranked
+        candidates = list(proof.sources) if proof is not None else ranked
 
-        if self.config.precise_passages_enabled:
+        if proof is None and self.config.precise_passages_enabled:
 
             start = perf_counter()
 
@@ -404,6 +513,7 @@ class IntelligentRAGEngine(RAGEngine):
         context = self._build_quality_context(
             request.query,
             candidates,
+            proof_mode=proof is not None,
         )
 
         metrics.context_build_time_ms = (
@@ -416,6 +526,10 @@ class IntelligentRAGEngine(RAGEngine):
 
         if not context.evidence:
 
+            record_inference(InferenceCode.CONTEXT_EMPTY)
+            if proof is not None:
+                return self._abstain(request, retrieval, metrics,
+                                     "Complete claim proof does not fit the context budget.")
             return self._fallback(
                 request,
                 retrieval,
@@ -423,6 +537,11 @@ class IntelligentRAGEngine(RAGEngine):
                 metrics,
                 "No evidence fits the context budget.",
             )
+
+        if proof is not None and not proof_context_complete(proof, context.evidence, original):
+            record_inference(InferenceCode.CLAIM_PROOF_CONTEXT_INCOMPLETE)
+            return self._abstain(request, retrieval, metrics,
+                                 "Complete claim proof does not fit the context budget.")
 
         role = (
             request.model_role
@@ -454,6 +573,7 @@ class IntelligentRAGEngine(RAGEngine):
             )
 
             metrics.generative_llm_calls += 1
+            record_inference(InferenceCode.GENERATION_ATTEMPTED)
 
             generated = provider.generate(
                 generation_request
@@ -466,6 +586,10 @@ class IntelligentRAGEngine(RAGEngine):
             ConfigurationError,
         ) as exc:
 
+            record_inference(InferenceCode.GENERATION_UNAVAILABLE)
+            if proof is not None:
+                return self._abstain(request, retrieval, metrics,
+                                     "Verified claim generation is unavailable.")
             return self._fallback(
                 request,
                 retrieval,
@@ -475,18 +599,24 @@ class IntelligentRAGEngine(RAGEngine):
             )
 
         metrics.generation = generated.metrics
+        record_inference(InferenceCode.GENERATION_RETURNED)
 
         answer = generated.text.strip()
 
         if generated.finish_reason == "length":
 
-            response = self._fallback(
-                request,
-                retrieval,
-                ranked,
-                metrics,
-                "Generation reached its output limit.",
-            )
+            record_inference(InferenceCode.OUTPUT_LIMIT)
+            if proof is not None:
+                response = self._abstain(request, retrieval, metrics,
+                                         "Generation reached its output limit.")
+            else:
+                response = self._fallback(
+                    request,
+                    retrieval,
+                    ranked,
+                    metrics,
+                    "Generation reached its output limit.",
+                )
 
             response.model = generated.model
             response.provider = generated.provider
@@ -498,6 +628,7 @@ class IntelligentRAGEngine(RAGEngine):
             == ABSTENTION_TEXT.rstrip(".").casefold()
         ):
 
+            record_inference(InferenceCode.MODEL_ABSTAINED)
             # If a deterministic fact exists, the model's
             # abstention can be replaced by that fact.
 
@@ -524,13 +655,18 @@ class IntelligentRAGEngine(RAGEngine):
 
             return response
 
-        validation = self.validator.validate(
-            request.query,
-            answer,
-            context.evidence,
-            retrieved_evidence=original,
-            trusted_scope=self.config.trusted_scope,
-        )
+        if proof is not None:
+            validation = validate_generated_claim(request.query, answer, context.evidence, original)
+            record_inference(InferenceCode.CLAIM_PROOF_ACCEPTED if validation.accepted
+                             else InferenceCode.CLAIM_PROOF_REJECTED)
+        else:
+            validation = self.validator.validate(
+                request.query,
+                answer,
+                context.evidence,
+                retrieved_evidence=original,
+                trusted_scope=self.config.trusted_scope,
+            )
 
         metrics.validation_time_ms += (
             validation.execution_time_ms
@@ -538,6 +674,13 @@ class IntelligentRAGEngine(RAGEngine):
 
         if not validation.accepted:
 
+            record_inference(InferenceCode.GENERATED_VALIDATION_REJECTED)
+            if proof is not None:
+                response = self._abstain(request, retrieval, metrics,
+                                         validation.reason, validation.status)
+                response.model = generated.model
+                response.provider = generated.provider
+                return response
             if fact.status == "supported":
 
                 response = self._validated_answer(
@@ -574,6 +717,7 @@ class IntelligentRAGEngine(RAGEngine):
 
             return response
 
+        record_inference(InferenceCode.GENERATED_VALIDATION_ACCEPTED)
         return RAGResponse(
             query=request.query,
             answer=answer,

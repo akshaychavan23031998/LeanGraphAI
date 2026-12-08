@@ -1,122 +1,24 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
-
-function App() {
-  const [count, setCount] = useState(0)
-
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
-}
-
-export default App
+import { lazy, Suspense } from 'react'
+import { HashRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { Activity, BookOpen, Bot, Boxes, ChartNoAxesCombined, CircuitBoard, Cpu, FileText, FlaskConical, LayoutDashboard, MessageSquare, Network, Settings, Wrench, X } from 'lucide-react'
+import { useResource } from './lib/hooks'
+import { useUI } from './lib/store'
+import { Loading } from './components/ui'
+import Overview from './pages/Overview'
+import Documents from './pages/Documents'
+import Assistant from './pages/Assistant'
+import Compare from './pages/Compare'
+import Tools from './pages/Tools'
+import Agents from './pages/Agents'
+import Models from './pages/Models'
+import SettingsPage from './pages/Settings'
+const Inspector=lazy(()=>import('./pages/Inspector'))
+const Graph=lazy(()=>import('./pages/Graph'))
+const Evaluation=lazy(()=>import('./pages/Evaluation'))
+const Observability=lazy(()=>import('./pages/Observability'))
+const PdfViewer=lazy(()=>import('./components/PdfViewer'))
+const client=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}})
+const navigation=[{label:'WORKSPACE',items:[{path:'/',name:'Overview',icon:LayoutDashboard},{path:'/documents',name:'Documents',icon:FileText},{path:'/inspector',name:'Indexing Inspector',icon:Boxes}]},{label:'INTELLIGENCE',items:[{path:'/assistant',name:'AI Assistant',icon:MessageSquare},{path:'/graph',name:'Knowledge Graph',icon:Network},{path:'/compare',name:'Retrieval Playground',icon:Boxes}]},{label:'AUTOMATION',items:[{path:'/tools',name:'Tools',icon:Wrench},{path:'/agents',name:'AI Agents',icon:Bot}]},{label:'QUALITY',items:[{path:'/evaluation',name:'Evaluation',icon:FlaskConical},{path:'/observability',name:'Observability',icon:ChartNoAxesCombined}]},{label:'CONFIGURATION',items:[{path:'/models',name:'Models',icon:Cpu},{path:'/settings',name:'Settings',icon:Settings}]}]
+function Shell(){const busy=useUI(s=>s.busy),error=useUI(s=>s.error),notice=useUI(s=>s.notice),citation=useUI(s=>s.citation),clearError=useUI(s=>s.setError),clearNotice=useUI(s=>s.setNotice),openCitation=useUI(s=>s.setCitation);const health=useResource<{status:string}>('health','/health');return <div className="app-shell"><aside className="sidebar"><NavLink className="brand" to="/"><span className="brand-icon"><CircuitBoard size={24}/></span><div><strong>LeanGraph<span>AI</span></strong><small>DOCUMENT INTELLIGENCE</small></div></NavLink><div className="workspace-label"><span className="workspace-icon"><BookOpen size={16}/></span><div><b>Local workspace</b><small>Single-user · private</small></div></div><nav aria-label="Main navigation">{navigation.map(group=><div className="nav-group" key={group.label}><span className="nav-label">{group.label}</span>{group.items.map(item=><NavLink key={item.path} to={item.path} end={item.path==='/'} className={({isActive})=>`nav-link${isActive?' active':''}`}><item.icon size={18}/><span>{item.name}</span></NavLink>)}</div>)}</nav><div className="sidebar-footer"><Activity size={16}/><div><b>Local-first mode</b><small>Cloud inference disabled</small></div></div></aside><div className="main-shell"><header className="topbar"><div className="inline"><span className="topbar-brand">LeanGraphAI</span><span className="muted">/</span><span>Application workspace</span></div><div className="inline"><span className={`connection ${health.data?.status==='ok'?'connected':''}`}><span/>{health.isPending?'Connecting':health.data?.status==='ok'?'API online':'API unavailable'}</span><button className="icon-button" aria-label="Check API connection" onClick={()=>void health.refetch()}><Activity size={17}/></button></div></header><main>{busy&&<div className="operation" role="status"><span className="spinner"/><span>{busy}…</span><small>One local operation at a time</small></div>}{error&&<div className="error-box alert" role="alert"><span>{error}</span><button className="icon-button" onClick={()=>clearError(null)} aria-label="Dismiss error"><X size={18}/></button></div>}{notice&&<div className="notice alert" role="status"><span>{notice}</span><button className="icon-button" onClick={()=>clearNotice(null)} aria-label="Dismiss notification"><X size={18}/></button></div>}<Suspense fallback={<Loading/>}><Routes><Route path="/" element={<Overview/>}/><Route path="/documents" element={<Documents/>}/><Route path="/inspector" element={<Inspector/>}/><Route path="/assistant" element={<Assistant/>}/><Route path="/graph" element={<Graph/>}/><Route path="/compare" element={<Compare/>}/><Route path="/tools" element={<Tools/>}/><Route path="/agents" element={<Agents/>}/><Route path="/evaluation" element={<Evaluation/>}/><Route path="/observability" element={<Observability/>}/><Route path="/models" element={<Models/>}/><Route path="/settings" element={<SettingsPage/>}/><Route path="*" element={<Navigate to="/" replace/>}/></Routes></Suspense></main><footer className="app-footer">LeanGraphAI · Local experimental application · Evidence before generation</footer></div>{citation&&<Suspense fallback={<div className="modal-loading" role="status">Opening source…</div>}><PdfViewer key={`${citation.content_hash}:${citation.page_number}`} citation={citation} close={()=>openCitation(null)}/></Suspense>}</div>}
+export default function App(){return <QueryClientProvider client={client}><HashRouter><Shell/></HashRouter></QueryClientProvider>}

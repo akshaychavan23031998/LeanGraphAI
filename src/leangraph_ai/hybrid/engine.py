@@ -1,4 +1,13 @@
-"""Conservative graph/vector QA over a caller-owned source snapshot."""
+
+"""Conservative graph/vector QA over a caller-owned source snapshot.
+
+Supports explicit graph, vector and hybrid retrieval, together with
+automatic routing and optional deterministic graph-to-vector fallback.
+
+All evidence must match the active source catalog and published
+vector-index snapshot.
+"""
+
 from copy import deepcopy
 from dataclasses import dataclass, replace
 import re
@@ -11,346 +20,1784 @@ from leangraph_ai.exceptions import RetrievalError
 from leangraph_ai.graph.schemas import normalize_name, validate_text
 from leangraph_ai.rag import RAGRequest
 from leangraph_ai.rag.context_builder import ABSTENTION_TEXT
+from leangraph_ai.rag.inference_policy import (
+    InferenceCode, decide_graph_fallback, record_inference,
+)
 from leangraph_ai.retrieval.citations import Citation
 from leangraph_ai.traversal import (
-    GraphTraversalEngine, TraversalRequest, TraversalStep, TraversalConfig,
+    GraphTraversalEngine,
+    TraversalRequest,
+    TraversalStep,
+    TraversalConfig,
 )
+
+
+# =====================================================================
+# Query interpretation
+# =====================================================================
 
 
 @dataclass(frozen=True, slots=True)
 class QueryPlan:
     subject: str
+
     steps: tuple[TraversalStep, ...]
+
     subject_type: str | None = None
-    alternatives: tuple[tuple[TraversalStep, ...], ...] = ()
+
+    alternatives: tuple[
+        tuple[TraversalStep, ...], ...
+    ] = ()
+
     embedding_only: bool = False
+
     pipeline_only: bool = False
+
     chain_kind: str = "direct"
 
 
 def _steps(specs):
-    return tuple(TraversalStep(p, target_type=t) for p, t in
-                 (s.split(':') for s in specs))
+    """Convert compact predicate/type specifications into traversal steps."""
+
+    return tuple(
+        TraversalStep(
+            predicate,
+            target_type=entity_type,
+        )
+        for predicate, entity_type in (
+            specification.split(":")
+            for specification in specs
+        )
+    )
 
 
 def interpret(question):
-    """Full-match, bounded English templates; no fuzzy identity selection."""
-    if not isinstance(question, str) or not question.strip() or len(question) > 1024:
-        raise RetrievalError('Invalid question.')
-    q = normalize_name(question).rstrip('?').strip()
-    # The graph distinguishes generic components/models, not every subtype.
-    # Additional checks below require a pipeline name and embedding terminology
-    # in the source for templates that ask for those specific subtypes.
-    rules = (
-        (r'who maintains the embedding model used by (.+)',
-         ('contains:component', 'uses:model', 'maintained_by:person'), None,
-         (('contains:component', 'uses:collection', 'uses:model', 'maintained_by:person'),), True, True),
-        (r'who owns the collection used by (.+)',
-         ('contains:component', 'uses:collection', 'owned_by:person'), None,
-         (('uses:collection', 'owned_by:person'),), False, True),
-        (r'who owns the pipeline in (.+)', ('contains:component', 'owned_by:person'),
-         'project', (), False, True),
-        (r'who owns (.+)', ('owned_by:person',), None, (), False, False),
-        (r'who is the owner of (.+)', ('owned_by:person',), None, (), False, False),
-        (r'who maintains (.+)', ('maintained_by:person',), None, (), False, False),
-        (r'what embedding model does (.+) use', ('uses:model',), None, (), True, False),
-        (r'what model does (.+) use', ('uses:model',), None, (), False, False),
+    """Full-match, bounded English templates.
+
+    No fuzzy identity selection or unsupported natural-language
+    inference is performed.
+    """
+
+    if (
+        not isinstance(question, str)
+        or not question.strip()
+        or len(question) > 1024
+    ):
+        raise RetrievalError(
+            "Invalid question."
+        )
+
+    from leangraph_ai.retrieval.question_intent import graph_intent
+    intent = graph_intent(question)
+    if intent is None:
+        return None
+    return QueryPlan(
+        subject=normalize_name(intent.subject),
+        steps=_steps(intent.steps),
+        subject_type=intent.subject_type,
+        alternatives=tuple(_steps(specs) for specs in intent.alternatives),
+        embedding_only=intent.embedding_only,
+        pipeline_only=intent.pipeline_only,
+        chain_kind=intent.chain_kind,
     )
-    for pattern, specs, kind, alternatives, embedding, pipeline in rules:
-        match = re.fullmatch(pattern, q)
-        if match:
-            return QueryPlan(match[1], _steps(specs), kind,
-                             tuple(_steps(a) for a in alternatives), embedding, pipeline,
-                             'embedding_maintainer' if embedding and alternatives else
-                             'collection_owner' if alternatives else 'direct')
-    return None
+
+
+# =====================================================================
+# Evidence and result schemas
+# =====================================================================
 
 
 @dataclass(frozen=True, slots=True)
 class FusedEvidence:
+
     text: str
+
     citation: Citation
+
     channels: tuple[str, ...]
+
     similarity: float | None = None
+
     supports_answer: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class HybridResult:
+
     question: str
+
     mode: str
+
     status: str
+
     answer: str
+
     evidence: tuple[FusedEvidence, ...] = ()
+
     paths: tuple = ()
-    reason: str = ''
+
+    reason: str = ""
+
     elapsed_ms: float = 0.0
+
     embedding_calls: int = 0
+
     vector_queries: int = 0
+
     llm_calls: int = 0
+
     tokens: int = 0
+
     graph_searches: int = 0
+
     graph_expansions: int = 0
+
     graph_edges_examined: int = 0
+
     vector_source: str | None = None
+
     literal_scan_chunks: int = 0
+
+    # -----------------------------------------------------------------
+    # Project 12.24 routing diagnostics
+    # -----------------------------------------------------------------
+
+    selected_route: str = ""
+
+    fallback_attempted: bool = False
+
+    fallback_reason: str = ""
 
     @property
     def citations(self):
-        """Only answer-support sources; other passages are retrieval context."""
-        if self.status != 'answered':
+        """Return answer-support sources only.
+
+        Other passages may be useful retrieval context,
+        but must not be presented as proof of an answer.
+        """
+
+        if self.status != "answered":
             return ()
-        return tuple(e.citation for e in self.evidence if e.supports_answer)
+
+        return tuple(
+            evidence.citation
+            for evidence in self.evidence
+            if evidence.supports_answer
+        )
+
+
+# =====================================================================
+# Hybrid retrieval engine
+# =====================================================================
 
 
 class HybridEngine:
-    """Bind graph and published vector index to a caller-owned chunk catalog.
+    """Bind graph and published vector index to a source chunk catalog.
 
-    Caller must construct graph from this same corpus and supply every active
-    chunk. Revision checks reject subsequent changes. All returned evidence is
-    checked against exact chunk text, not merely document IDs. This is not a
-    graph-wide completeness proof or a cross-store transactional snapshot.
+    The caller must construct the graph from the same corpus
+    and supply every active chunk.
+
+    Revision checks reject subsequent corpus changes.
+
+    Every returned evidence item is validated against exact
+    source chunk text, not merely document identifiers.
+
+    This is not a graph-wide completeness proof or a cross-store
+    transactional snapshot.
+
+    Automatic vector fallback is disabled by default for backward
+    compatibility. Applications can explicitly enable it.
     """
-    def __init__(self, graph, vector_rag, chunks, *, namespace='default', config=None,
-                 max_evidence=256, max_evidence_bytes=2*1024*1024,
-                 literal_lookup_enabled=True):
-        self.traversal = GraphTraversalEngine(graph)
+
+    def __init__(
+        self,
+        graph,
+        vector_rag,
+        chunks,
+        *,
+        namespace="default",
+        config=None,
+        max_evidence=256,
+        max_evidence_bytes=2 * 1024 * 1024,
+        literal_lookup_enabled=True,
+        auto_vector_fallback=False,
+        extended_facts=False,
+        adaptive_generation_fallback=False,
+    ):
+
+        if type(adaptive_generation_fallback) is not bool:
+            raise RetrievalError("adaptive_generation_fallback must be boolean.")
+        self.adaptive_generation_fallback = adaptive_generation_fallback
+
+        if type(extended_facts) is not bool:
+            raise RetrievalError("extended_facts must be boolean.")
+        self.extended_facts = extended_facts
+        self.traversal = GraphTraversalEngine(
+            graph
+        )
+
         self.vector = vector_rag
-        self.namespace = validate_text(namespace, 'namespace')
-        self.config = config or TraversalConfig()
-        if not isinstance(self.config, TraversalConfig):
-            raise RetrievalError('Expected TraversalConfig.')
-        for value, maximum in ((max_evidence, 1024), (max_evidence_bytes, 16*1024*1024)):
-            if type(value) is not int or not 1 <= value <= maximum:
-                raise RetrievalError('Invalid evidence budget.')
+
+        self.namespace = validate_text(
+            namespace,
+            "namespace",
+        )
+
+        self.config = (
+            config or TraversalConfig()
+        )
+
+        if not isinstance(
+            self.config,
+            TraversalConfig,
+        ):
+            raise RetrievalError(
+                "Expected TraversalConfig."
+            )
+
+        # -------------------------------------------------------------
+        # Evidence budget validation
+        # -------------------------------------------------------------
+
+        for value, maximum in (
+            (max_evidence, 1024),
+            (
+                max_evidence_bytes,
+                16 * 1024 * 1024,
+            ),
+        ):
+
+            if (
+                type(value) is not int
+                or not 1 <= value <= maximum
+            ):
+                raise RetrievalError(
+                    "Invalid evidence budget."
+                )
+
+        # -------------------------------------------------------------
+        # Routing configuration
+        # -------------------------------------------------------------
+
         if type(literal_lookup_enabled) is not bool:
-            raise RetrievalError("literal_lookup_enabled must be boolean.")
-        self.literal_lookup_enabled = literal_lookup_enabled
+            raise RetrievalError(
+                "literal_lookup_enabled must be boolean."
+            )
+
+        if type(auto_vector_fallback) is not bool:
+            raise RetrievalError(
+                "auto_vector_fallback must be boolean."
+            )
+
+        self.literal_lookup_enabled = (
+            literal_lookup_enabled
+        )
+
+        self.auto_vector_fallback = (
+            auto_vector_fallback
+        )
+
         self.max_evidence = max_evidence
-        self.max_evidence_bytes = max_evidence_bytes
+
+        self.max_evidence_bytes = (
+            max_evidence_bytes
+        )
+
         self._lock = RLock()
-        self.chunks = MappingProxyType(dict(chunks))
-        if (not 0 < len(self.chunks) <= 10000
-                or not all(isinstance(c, DocumentChunk) for c in self.chunks.values())
-                or sum(len(c.text.encode('utf-8')) for c in self.chunks.values()) > 64*1024*1024):
-            raise RetrievalError('Invalid source catalog or source chunk budget exceeded.')
+
+        # -------------------------------------------------------------
+        # Immutable source catalog
+        # -------------------------------------------------------------
+
+        self.chunks = MappingProxyType(
+            dict(chunks)
+        )
+
+        if (
+            not 0 < len(self.chunks) <= 10000
+
+            or not all(
+                isinstance(chunk, DocumentChunk)
+                for chunk in self.chunks.values()
+            )
+
+            or sum(
+                len(chunk.text.encode("utf-8"))
+                for chunk in self.chunks.values()
+            ) > 64 * 1024 * 1024
+        ):
+            raise RetrievalError(
+                "Invalid source catalog or source "
+                "chunk budget exceeded."
+            )
+
+        # -------------------------------------------------------------
+        # Capture graph revision and active vector snapshot
+        # -------------------------------------------------------------
+
         self.revision = graph.revision
-        self.snapshot = deepcopy(self._snapshot())
+
+        self.snapshot = deepcopy(
+            self._snapshot()
+        )
+
         active = {}
-        for doc in self.snapshot.documents:
-            for stored_id in doc.chunk_ids:
-                prefix = doc.index_batch_id + ':'
+
+        for document in self.snapshot.documents:
+
+            for stored_id in document.chunk_ids:
+
+                prefix = (
+                    document.index_batch_id + ":"
+                )
+
                 if not stored_id.startswith(prefix):
-                    raise RetrievalError('Invalid published chunk identity.')
-                cid = stored_id[len(prefix):]
-                if cid in active:
-                    raise RetrievalError('Duplicate active chunk identity.')
-                active[cid] = doc
+                    raise RetrievalError(
+                        "Invalid published chunk identity."
+                    )
+
+                chunk_id = stored_id[
+                    len(prefix):
+                ]
+
+                if chunk_id in active:
+                    raise RetrievalError(
+                        "Duplicate active chunk identity."
+                    )
+
+                active[chunk_id] = document
+
         if set(active) != set(self.chunks):
-            raise RetrievalError('Source catalog and vector index differ.')
-        for cid, c in self.chunks.items():
-            d = active[cid]
-            if (c.id, c.document_id, c.filename, c.document_version, c.content_hash) != (
-                    cid, d.document_id, d.filename, d.document_version, d.content_hash):
-                raise RetrievalError('Source catalog version mismatch.')
-            if c.page_number < 1 or c.start_char < 0 or c.end_char-c.start_char != len(c.text):
-                raise RetrievalError('Invalid chunk source boundaries.')
+            raise RetrievalError(
+                "Source catalog and vector index differ."
+            )
+
+        # -------------------------------------------------------------
+        # Validate active source identity and exact boundaries
+        # -------------------------------------------------------------
+
+        for chunk_id, chunk in self.chunks.items():
+
+            document = active[chunk_id]
+
+            chunk_identity = (
+                chunk.id,
+                chunk.document_id,
+                chunk.filename,
+                chunk.document_version,
+                chunk.content_hash,
+            )
+
+            expected_identity = (
+                chunk_id,
+                document.document_id,
+                document.filename,
+                document.document_version,
+                document.content_hash,
+            )
+
+            if chunk_identity != expected_identity:
+                raise RetrievalError(
+                    "Source catalog version mismatch."
+                )
+
+            if (
+                chunk.page_number < 1
+                or chunk.start_char < 0
+                or (
+                    chunk.end_char
+                    - chunk.start_char
+                    != len(chunk.text)
+                )
+            ):
+                raise RetrievalError(
+                    "Invalid chunk source boundaries."
+                )
+
         self._check()
 
+    # =================================================================
+    # Snapshot validation
+    # =================================================================
+
     def _snapshot(self):
-        return self.vector.document_search.index_engine.snapshot()
+        """Read the currently published vector-index snapshot."""
+
+        return (
+            self.vector
+            .document_search
+            .index_engine
+            .snapshot()
+        )
 
     def _check(self):
-        if self.traversal.graph.revision != self.revision or self._snapshot() != self.snapshot:
-            raise RetrievalError('Corpus changed; rebuild hybrid engine.')
+        """Reject stale graph/vector/source snapshot combinations."""
+
+        if (
+            self.traversal.graph.revision
+            != self.revision
+
+            or self._snapshot()
+            != self.snapshot
+        ):
+            raise RetrievalError(
+                "Corpus changed; rebuild hybrid engine."
+            )
+
+    # =================================================================
+    # Evidence validation
+    # =================================================================
 
     def _validate(self, item):
-        c = item.citation
-        chunk = self.chunks.get(c.chunk_id)
-        if chunk is None or (c.document_id, c.filename, c.page_number, c.document_version, c.content_hash) != (
-                chunk.document_id, chunk.filename, chunk.page_number, chunk.document_version, chunk.content_hash):
-            raise RetrievalError('Evidence outside active corpus.')
-        a, b = c.start_char-chunk.start_char, c.end_char-chunk.start_char
-        if not 0 <= a < b <= len(chunk.text) or chunk.text[a:b] != item.text:
-            raise RetrievalError('Evidence source text mismatch.')
+        """Validate source provenance and exact source text."""
 
-    def _fuse(self, graph_items=(), vector_items=(), vector_support_ids=(), literal_items=()):
-        """Stable graph-first union; exact span identity; retain source channels."""
-        result = {}; total_bytes = 0
-        for channel, items in (('graph', graph_items), ('literal', literal_items), ('vector', vector_items)):
+        citation = item.citation
+
+        chunk = self.chunks.get(
+            citation.chunk_id
+        )
+
+        if chunk is None:
+            raise RetrievalError(
+                "Evidence outside active corpus."
+            )
+
+        citation_identity = (
+            citation.document_id,
+            citation.filename,
+            citation.page_number,
+            citation.document_version,
+            citation.content_hash,
+        )
+
+        chunk_identity = (
+            chunk.document_id,
+            chunk.filename,
+            chunk.page_number,
+            chunk.document_version,
+            chunk.content_hash,
+        )
+
+        if citation_identity != chunk_identity:
+            raise RetrievalError(
+                "Evidence outside active corpus."
+            )
+
+        left = (
+            citation.start_char
+            - chunk.start_char
+        )
+
+        right = (
+            citation.end_char
+            - chunk.start_char
+        )
+
+        if (
+            not 0 <= left < right <= len(chunk.text)
+
+            or chunk.text[left:right]
+            != item.text
+        ):
+            raise RetrievalError(
+                "Evidence source text mismatch."
+            )
+
+    # =================================================================
+    # Evidence fusion
+    # =================================================================
+
+    def _fuse(
+        self,
+        graph_items=(),
+        vector_items=(),
+        vector_support_ids=(),
+        literal_items=(),
+    ):
+        """Stable graph-first union using exact source-span identity.
+
+        Retains the channels that retrieved each evidence item.
+        Does not silently discard mandatory source evidence.
+        """
+
+        result = {}
+
+        total_bytes = 0
+
+        for channel, items in (
+            ("graph", graph_items),
+            ("literal", literal_items),
+            ("vector", vector_items),
+        ):
+
             for item in items:
+
                 self._validate(item)
-                c = item.citation
-                key = (c.chunk_id, c.start_char, c.end_char)
-                score = getattr(item, 'similarity', None) if channel == 'vector' else None
-                supports = (channel in ('graph', 'literal') or c.citation_id in vector_support_ids
-                            or getattr(item, 'supports_answer', False))
+
+                citation = item.citation
+
+                key = (
+                    citation.chunk_id,
+                    citation.start_char,
+                    citation.end_char,
+                )
+
+                score = (
+                    getattr(
+                        item,
+                        "similarity",
+                        None,
+                    )
+                    if channel == "vector"
+                    else None
+                )
+
+                supports = (
+                    channel in (
+                        "graph",
+                        "literal",
+                    )
+
+                    or citation.citation_id
+                    in vector_support_ids
+
+                    or getattr(
+                        item,
+                        "supports_answer",
+                        False,
+                    )
+                )
+
                 if key in result:
-                    old = result[key]
-                    channels = tuple(dict.fromkeys(old.channels+(channel,)))
-                    result[key] = replace(old, channels=channels,
-                                          similarity=score if score is not None else old.similarity,
-                                          supports_answer=old.supports_answer or supports)
+
+                    previous = result[key]
+
+                    channels = tuple(
+                        dict.fromkeys(
+                            previous.channels
+                            + (channel,)
+                        )
+                    )
+
+                    result[key] = replace(
+                        previous,
+
+                        channels=channels,
+
+                        similarity=(
+                            score
+                            if score is not None
+                            else previous.similarity
+                        ),
+
+                        supports_answer=(
+                            previous.supports_answer
+                            or supports
+                        ),
+                    )
+
                     continue
-                total_bytes += len(item.text.encode('utf-8'))
-                if len(result) >= self.max_evidence or total_bytes > self.max_evidence_bytes:
-                    # Never silently drop mandatory graph proof.
-                    raise RetrievalError('Fused evidence budget exceeded.')
-                result[key] = FusedEvidence(item.text, replace(c, citation_id=f'S{len(result)+1}'),
-                                            (channel,), score, supports)
-        return tuple(result.values())
+
+                total_bytes += len(
+                    item.text.encode("utf-8")
+                )
+
+                if (
+                    len(result)
+                    >= self.max_evidence
+
+                    or total_bytes
+                    > self.max_evidence_bytes
+                ):
+                    raise RetrievalError(
+                        "Fused evidence budget exceeded."
+                    )
+
+                result[key] = FusedEvidence(
+                    text=item.text,
+
+                    citation=replace(
+                        citation,
+                        citation_id=(
+                            f"S{len(result) + 1}"
+                        ),
+                    ),
+
+                    channels=(channel,),
+
+                    similarity=score,
+
+                    supports_answer=supports,
+                )
+
+        return tuple(
+            result.values()
+        )
+
+    # =================================================================
+    # Graph traversal planning
+    # =================================================================
 
     @staticmethod
     def _sequences(plan, kind):
-        if plan.chain_kind == 'embedding_maintainer':
-            direct = _steps(('uses:model', 'maintained_by:person'))
-            via_collection = _steps(('uses:collection', 'uses:model', 'maintained_by:person'))
-            if kind == 'project':
-                return (plan.steps,)+plan.alternatives+(direct, via_collection)
-            if kind == 'component':
-                return (direct, via_collection)
-            if kind == 'collection':
+        """Return eligible traversal sequences for an entity type."""
+
+        if plan.chain_kind == "embedding_maintainer":
+
+            direct = _steps(
+                (
+                    "uses:model",
+                    "maintained_by:person",
+                )
+            )
+
+            via_collection = _steps(
+                (
+                    "uses:collection",
+                    "uses:model",
+                    "maintained_by:person",
+                )
+            )
+
+            if kind == "project":
+
+                return (
+                    (plan.steps,)
+                    + plan.alternatives
+                    + (
+                        direct,
+                        via_collection,
+                    )
+                )
+
+            if kind == "component":
+
+                return (
+                    direct,
+                    via_collection,
+                )
+
+            if kind == "collection":
+
                 return (direct,)
+
             return ()
-        if plan.chain_kind == 'collection_owner':
-            if kind == 'project':
-                return (plan.steps,)+plan.alternatives
-            if kind == 'component':
+
+        if plan.chain_kind == "collection_owner":
+
+            if kind == "project":
+
+                return (
+                    (plan.steps,)
+                    + plan.alternatives
+                )
+
+            if kind == "component":
+
                 return plan.alternatives
+
             return ()
-        return (plan.steps,)+plan.alternatives
+
+        return (
+            (plan.steps,)
+            + plan.alternatives
+        )
+
+    # =================================================================
+    # Graph subtype validation
+    # =================================================================
 
     @staticmethod
     def _matches_subtypes(path, plan):
-        for edge, node in zip(path.edges, path.nodes[1:]):
-            if plan.pipeline_only and edge.predicate == 'contains' and not re.search(r'\bpipeline\b', node.name, re.I):
+        """Verify pipeline and embedding-model subtype requirements."""
+
+        for edge, node in zip(
+            path.edges,
+            path.nodes[1:],
+        ):
+
+            if (
+                plan.pipeline_only
+
+                and edge.predicate == "contains"
+
+                and not re.search(
+                    r"\bpipeline\b",
+                    node.name,
+                    re.IGNORECASE,
+                )
+            ):
                 return False
-            if plan.embedding_only and edge.predicate == 'uses' and node.entity_type == 'model':
-                name = r'\s+'.join(re.escape(word) for word in node.name.split())
-                descriptor = r'(?:embeddings?|encoder)'
-                # Exact model name immediately next to an embedding descriptor;
-                # a descriptor elsewhere in a long source is not enough.
-                pattern = rf'(?<![\w-])(?:{name}\s+{descriptor}|{descriptor}\s+{name})(?![\w-])'
-                if not any(re.search(pattern, e.text, re.I) for e in edge.evidence):
+
+            if (
+                plan.embedding_only
+
+                and edge.predicate == "uses"
+
+                and node.entity_type == "model"
+            ):
+
+                name = r"\s+".join(
+                    re.escape(word)
+                    for word in node.name.split()
+                )
+
+                descriptor = (
+                    r"(?:embeddings?|encoder)"
+                )
+
+                # Require the exact model name immediately
+                # next to an embedding descriptor.
+                #
+                # An unrelated descriptor elsewhere
+                # in a long source is insufficient.
+
+                pattern = (
+                    rf"(?<![\w-])"
+                    rf"(?:"
+                    rf"{name}\s+{descriptor}"
+                    rf"|"
+                    rf"{descriptor}\s+{name}"
+                    rf")"
+                    rf"(?![\w-])"
+                )
+
+                if not any(
+                    re.search(
+                        pattern,
+                        evidence.text,
+                        re.IGNORECASE,
+                    )
+                    for evidence in edge.evidence
+                ):
                     return False
+
         return True
 
+    # =================================================================
+    # Graph execution
+    # =================================================================
+
     def _graph(self, question, plan):
-        base = HybridResult(question, 'graph', 'unresolved', ABSTENTION_TEXT)
+        """Execute bounded source-backed graph traversal."""
+
+        base = HybridResult(
+            question=question,
+            mode="graph",
+            status="unresolved",
+            answer=ABSTENTION_TEXT,
+        )
+
+        # -------------------------------------------------------------
+        # Unsupported graph query
+        # -------------------------------------------------------------
+
         if plan is None:
-            return replace(base, status='unsupported', reason='Unsupported graph query grammar.')
-        nodes = self.traversal.graph.find_nodes(plan.subject, namespace=self.namespace, entity_type=plan.subject_type)
+
+            return replace(
+                base,
+                status="unsupported",
+                reason=(
+                    "Unsupported graph query grammar."
+                ),
+            )
+
+        # -------------------------------------------------------------
+        # Resolve requested source entity
+        # -------------------------------------------------------------
+
+        nodes = self.traversal.graph.find_nodes(
+            plan.subject,
+
+            namespace=self.namespace,
+
+            entity_type=None if self.extended_facts and plan.pipeline_only and plan.subject_type == "project" else plan.subject_type,
+        )
+
         if len(nodes) != 1:
-            return replace(base, status='ambiguous' if nodes else 'unresolved', reason='Unknown or ambiguous entity.')
-        paths = {}; searches = expansions = examined = 0
-        # All alternative templates must be completed before a unique answer
-        # can be asserted. Budgets are per request across alternative searches.
-        sequences = self._sequences(plan, nodes[0].entity_type)
+
+            return replace(
+                base,
+
+                status=(
+                    "ambiguous"
+                    if nodes
+                    else "unresolved"
+                ),
+
+                reason=(
+                    "Unknown or ambiguous entity."
+                ),
+            )
+
+        paths = {}
+
+        searches = 0
+
+        expansions = 0
+
+        examined = 0
+
+        # All eligible alternative traversal templates
+        # must be completed before asserting a unique answer.
+        #
+        # Resource budgets apply across all alternative searches.
+
+        kind = nodes[0].entity_type
+        if self.extended_facts and kind == 'component' and plan.chain_kind in ('embedding_maintainer', 'collection_owner'):
+            # Named applications are often typed as components. Only actual
+            # contains edges, not the entity type alone, establish a path.
+            sequences = self._sequences(plan, 'project')
+        else:
+            sequences = self._sequences(plan, kind)
+
         for steps in sequences:
+
+            # ---------------------------------------------------------
+            # Enforce shared traversal budgets
+            # ---------------------------------------------------------
+
             if len(steps) > self.config.max_hops:
-                return replace(base, status='incomplete', reason='Hop budget too small.')
-            remaining_expansions = self.config.max_expansions-expansions
-            remaining_edges = self.config.max_edges_examined-examined
-            if min(remaining_expansions, remaining_edges) < 1:
-                return replace(base, status='incomplete', reason='Shared traversal budget exhausted.',
-                               graph_searches=searches, graph_expansions=expansions, graph_edges_examined=examined)
-            cfg = replace(self.config, max_expansions=remaining_expansions, max_edges_examined=remaining_edges)
-            req = TraversalRequest(nodes[0].entity_id, namespace=self.namespace, steps=steps, config=cfg)
-            result = self.traversal.search(req)
-            searches += 1; expansions += result.expansions; examined += result.edges_examined
-            base = replace(base, graph_searches=searches, graph_expansions=expansions, graph_edges_examined=examined)
+
+                return replace(
+                    base,
+
+                    status="incomplete",
+
+                    reason=(
+                        "Hop budget too small."
+                    ),
+                )
+
+            remaining_expansions = (
+                self.config.max_expansions
+                - expansions
+            )
+
+            remaining_edges = (
+                self.config.max_edges_examined
+                - examined
+            )
+
+            if min(
+                remaining_expansions,
+                remaining_edges,
+            ) < 1:
+
+                return replace(
+                    base,
+
+                    status="incomplete",
+
+                    reason=(
+                        "Shared traversal budget exhausted."
+                    ),
+
+                    graph_searches=searches,
+
+                    graph_expansions=expansions,
+
+                    graph_edges_examined=examined,
+                )
+
+            configuration = replace(
+                self.config,
+
+                max_expansions=remaining_expansions,
+
+                max_edges_examined=remaining_edges,
+            )
+
+            request = TraversalRequest(
+                nodes[0].entity_id,
+
+                namespace=self.namespace,
+
+                steps=steps,
+
+                config=configuration,
+            )
+
+            result = self.traversal.search(
+                request
+            )
+
+            searches += 1
+
+            expansions += result.expansions
+
+            examined += result.edges_examined
+
+            base = replace(
+                base,
+
+                graph_searches=searches,
+
+                graph_expansions=expansions,
+
+                graph_edges_examined=examined,
+            )
+
             if not result.complete:
-                return replace(base, status='incomplete', reason=result.stop_reason or 'Traversal incomplete.')
+
+                return replace(
+                    base,
+
+                    status="incomplete",
+
+                    reason=(
+                        result.stop_reason
+                        or "Traversal incomplete."
+                    ),
+                )
+
+            # ---------------------------------------------------------
+            # Validate every returned graph proof
+            # ---------------------------------------------------------
+
             for path in result.paths:
+
                 for proof in path.evidence:
+
                     self._validate(proof)
-                if self._matches_subtypes(path, plan):
+
+                if self._matches_subtypes(
+                    path,
+                    plan,
+                ):
+
                     paths[path.rank_key] = path
-                if len(paths) > self.config.max_paths:
-                    return replace(base, status='incomplete', reason='Shared path budget exhausted.')
-        paths = tuple(sorted(paths.values(), key=lambda p: p.rank_key))
-        evidence = self._fuse(graph_items=(ev for path in paths for ev in path.evidence))
-        endpoints = {p.nodes[-1].entity_id for p in paths}
+
+                if (
+                    len(paths)
+                    > self.config.max_paths
+                ):
+
+                    return replace(
+                        base,
+
+                        status="incomplete",
+
+                        reason=(
+                            "Shared path budget exhausted."
+                        ),
+                    )
+
+        # -------------------------------------------------------------
+        # Fuse evidence across eligible paths
+        # -------------------------------------------------------------
+
+        paths = tuple(
+            sorted(
+                paths.values(),
+                key=lambda path: path.rank_key,
+            )
+        )
+
+        evidence = self._fuse(
+            graph_items=(
+                evidence_item
+                for path in paths
+                for evidence_item in path.evidence
+            )
+        )
+
+        endpoints = {
+            path.nodes[-1].entity_id
+            for path in paths
+        }
+
+        # -------------------------------------------------------------
+        # Missing paths and conflicting endpoints
+        # -------------------------------------------------------------
+
         if len(endpoints) != 1:
-            return replace(base, status='conflict' if paths else 'unresolved', evidence=evidence,
-                           paths=paths, reason='Multiple endpoints or no qualifying path.')
-        return replace(base, status='answered', answer=paths[0].nodes[-1].name,
-                       evidence=evidence, paths=paths, reason='Complete source-backed paths.')
 
-    def _vector(self, question, allow_generation):
-        if not allow_generation and self.vector.config.generation_enabled:
-            raise RetrievalError('Use a generation-disabled vector engine or explicitly opt in.')
-        # Existing IntelligentRAGEngine owns vector retrieval, exact-cache scope,
-        # resource guard, BYOM and answer validation. Do not reimplement these.
-        v = self.vector.ask(RAGRequest(question, mode='auto'))
-        if v.query != question or v.corpus_version != self.snapshot.corpus_version:
-            raise RetrievalError('Vector response question or corpus version mismatch.')
-        valid = (v.route in ('deterministic', 'generate') and v.validation_status == 'supported'
-                 and bool(v.evidence))
-        support_ids = set()
-        if valid:
-            labels = {e.citation.citation_id: e.citation for e in v.evidence}
-            used = set(re.findall(r'\[((?:S|P)[1-9][0-9]*)\]', v.answer))
-            support_ids = {c.citation_id for c in v.citations}
-            if (len(labels) != len(v.evidence) or not used or used != support_ids
-                    or any(labels.get(c.citation_id) != c for c in v.citations)):
-                raise RetrievalError('Vector answer citations do not match validated evidence.')
-        evidence = self._fuse(vector_items=v.evidence, vector_support_ids=support_ids)
-        answer = re.sub(r'\[(?:S|P)[1-9][0-9]*\]', '', v.answer).strip() if valid else ABSTENTION_TEXT
-        return HybridResult(question, 'vector', 'answered' if valid else
-                            ('conflict' if v.validation_status == 'conflicting' else 'unresolved'),
-                            answer, evidence, reason=v.reason,
-                            embedding_calls=v.metrics.embedding_calls,
-                            vector_queries=v.metrics.vector_store_queries,
-                            llm_calls=v.metrics.generative_llm_calls, tokens=v.metrics.total_tokens,
-                            vector_source=v.retrieval_source)
+            return replace(
+                base,
 
-    def ask(self, question, *, mode='auto', allow_generation=False):
-        """Auto prefers graph for supported templates; hybrid compares both.
+                status=(
+                    "conflict"
+                    if paths
+                    else "unresolved"
+                ),
 
-        Auto/hybrid also support bounded unscoped literal role lookup.
-        Vector-only mode remains the original retrieval baseline. No-path graph
-        queries do not fall through to a guessed vector answer. Graph conflicts
-        are not hidden by vector selection. Vector evidence is fused only when
-        returned by the existing vector engine (not a second vector search).
+                evidence=evidence,
+
+                paths=paths,
+
+                reason=(
+                    "Multiple endpoints "
+                    "or no qualifying path."
+                ),
+            )
+
+        # -------------------------------------------------------------
+        # Unique source-backed graph answer
+        # -------------------------------------------------------------
+
+        return replace(
+            base,
+
+            status="answered",
+
+            answer=paths[0].nodes[-1].name,
+
+            evidence=evidence,
+
+            paths=paths,
+
+            reason=(
+                "Complete source-backed paths."
+            ),
+        )
+
+    # =================================================================
+    # Vector execution
+    # =================================================================
+
+    def _vector(
+        self,
+        question,
+        allow_generation,
+    ):
+        """Delegate semantic retrieval to the existing RAG engine.
+
+        IntelligentRAGEngine owns:
+
+        - Vector retrieval.
+        - Exact-cache scope.
+        - Resource guards.
+        - Model selection.
+        - Factual extraction.
+        - Answer validation.
+
+        These responsibilities must not be duplicated here.
         """
-        if mode not in ('auto', 'graph', 'vector', 'hybrid') or type(allow_generation) is not bool:
-            raise RetrievalError('Invalid hybrid execution options.')
+
+        if (
+            not allow_generation
+            and self.vector.config.generation_enabled
+        ):
+
+            raise RetrievalError(
+                "Use a generation-disabled vector engine "
+                "or explicitly opt in."
+            )
+
+        response = self.vector.ask(
+            RAGRequest(
+                question,
+                mode="auto",
+            )
+        )
+
+        if (
+            response.query != question
+
+            or response.corpus_version
+            != self.snapshot.corpus_version
+        ):
+
+            raise RetrievalError(
+                "Vector response question "
+                "or corpus version mismatch."
+            )
+
+        valid = (
+            response.route in (
+                "deterministic",
+                "generate",
+            )
+
+            and response.validation_status
+            == "supported"
+
+            and bool(response.evidence)
+        )
+
+        support_ids = set()
+
+        # -------------------------------------------------------------
+        # Validate answer citations
+        # -------------------------------------------------------------
+
+        if valid:
+
+            labels = {
+                evidence.citation.citation_id:
+                evidence.citation
+
+                for evidence in response.evidence
+            }
+
+            used = set(
+                re.findall(
+                    r"\[((?:S|P)[1-9][0-9]*)\]",
+                    response.answer,
+                )
+            )
+
+            support_ids = {
+                citation.citation_id
+                for citation in response.citations
+            }
+
+            if (
+                len(labels)
+                != len(response.evidence)
+
+                or not used
+
+                or used != support_ids
+
+                or any(
+                    labels.get(
+                        citation.citation_id
+                    ) != citation
+
+                    for citation in response.citations
+                )
+            ):
+
+                raise RetrievalError(
+                    "Vector answer citations "
+                    "do not match validated evidence."
+                )
+
+        evidence = self._fuse(
+            vector_items=response.evidence,
+
+            vector_support_ids=support_ids,
+        )
+
+        # -------------------------------------------------------------
+        # Remove local citation labels from answer text.
+        #
+        # Actual citations remain available through
+        # HybridResult.evidence and HybridResult.citations.
+        # -------------------------------------------------------------
+
+        answer = (
+            re.sub(
+                r"\[(?:S|P)[1-9][0-9]*\]",
+                "",
+                response.answer,
+            ).strip()
+
+            if valid
+
+            else ABSTENTION_TEXT
+        )
+
+        status = (
+            "answered"
+
+            if valid
+
+            else "conflict"
+
+            if response.validation_status
+            == "conflicting"
+
+            else "unresolved"
+        )
+
+        return HybridResult(
+            question=question,
+
+            mode="vector",
+
+            status=status,
+
+            answer=answer,
+
+            evidence=evidence,
+
+            reason=response.reason,
+
+            embedding_calls=(
+                response.metrics.embedding_calls
+            ),
+
+            vector_queries=(
+                response.metrics.vector_store_queries
+            ),
+
+            llm_calls=(
+                response.metrics.generative_llm_calls
+            ),
+
+            tokens=(
+                response.metrics.total_tokens
+            ),
+
+            vector_source=(
+                response.retrieval_source
+            ),
+        )
+
+    # =================================================================
+    # Project 12.24 — Automatic fallback eligibility
+    # =================================================================
+
+    def _can_vector_fallback(
+        self,
+        plan,
+        graph_result,
+        question=None,
+    ):
+        """Return whether an unresolved graph result can use fallback.
+
+        Fallback is intentionally conservative.
+
+        Default behavior is limited to direct, single-hop queries.
+        Opted-in verified recovery can additionally try a named
+        collection-owner chain; vector RAG must prove every edge.
+
+        Conflicts, ambiguous identities and incomplete traversals
+        must never be hidden by a vector answer.
+        """
+
+        if (self.auto_vector_fallback and plan is not None
+                and graph_result.status == "unresolved" and not graph_result.paths
+                and plan.chain_kind == "collection_owner"
+                and self.adaptive_generation_fallback
+                and self.vector.config.generation_enabled
+                and getattr(self.vector.config, "verified_claim_recovery", False) is True):
+            from leangraph_ai.rag.claim_support import claim_intent
+            intent = claim_intent(question)
+            if intent is not None and intent.kind == "collection_owner":
+                return True
+
+        return (
+
+            self.auto_vector_fallback
+
+            and plan is not None
+
+            and graph_result.status
+            == "unresolved"
+
+            and plan.chain_kind
+            == "direct"
+
+            and len(plan.steps) == 1
+
+            and not plan.alternatives
+
+            and not plan.embedding_only
+
+            and not plan.pipeline_only
+        )
+
+    # =================================================================
+    # Project 12.24 — Main execution and automatic routing
+    # =================================================================
+
+    def ask(
+        self,
+        question,
+        *,
+        mode="auto",
+        allow_generation=False,
+    ):
+        """Execute graph, vector, hybrid or automatic retrieval.
+
+        Supported modes:
+
+        graph:
+            Graph-only execution.
+
+        vector:
+            Existing vector retrieval and validation.
+
+        hybrid:
+            Compare graph/literal and vector evidence.
+
+        auto:
+            Prefer supported graph templates or literal lookup.
+            Optionally perform bounded vector fallback when an eligible
+            direct graph query is unresolved. Generation requires explicit
+            request permission and opt-in runtime policy.
+
+        No fallback is permitted for graph conflicts,
+        ambiguous identities or incomplete traversals.
+        """
+
+        if (
+            mode not in (
+                "auto",
+                "graph",
+                "vector",
+                "hybrid",
+            )
+
+            or type(allow_generation) is not bool
+        ):
+
+            raise RetrievalError(
+                "Invalid hybrid execution options."
+            )
+
         plan = interpret(question)
-        start = perf_counter()
+
+        started = perf_counter()
+
+        selected_route = ""
+
+        fallback_attempted = False
+
+        fallback_reason = ""
+
         with self._lock:
+
+            # ---------------------------------------------------------
+            # Stage 1 — Validate active source snapshot
+            # ---------------------------------------------------------
+
             self._check()
+
+            # ---------------------------------------------------------
+            # Stage 2 — Literal role lookup
+            # ---------------------------------------------------------
+
             from .role_lookup import lookup_role
-            literal, scanned = (lookup_role(self, question) if self.literal_lookup_enabled
-                                and plan is None and mode in ('auto', 'hybrid') else (None, 0))
-            g = self._graph(question, plan) if mode != 'vector' else None
-            if mode == 'graph' or (mode == 'auto' and plan is not None):
-                result = g
-            elif mode == 'auto' and literal is not None:
-                result = literal
-            elif mode == 'hybrid' and g.status in ('conflict', 'ambiguous', 'incomplete'):
-                result = g
-            else:
-                v = self._vector(question, allow_generation)
-                result = v
-                if mode == 'hybrid' and literal is not None:
-                    disagreement = (literal.status == 'conflict' or v.status == 'conflict' or
-                                    (literal.status == v.status == 'answered' and normalize_name(v.answer.rstrip('.')) != normalize_name(literal.answer.rstrip('.'))))
-                    evidence = self._fuse(literal_items=literal.evidence, vector_items=v.evidence)
-                    result = replace(literal, evidence=evidence, embedding_calls=v.embedding_calls, vector_queries=v.vector_queries,
-                                     llm_calls=v.llm_calls, tokens=v.tokens, vector_source=v.vector_source)
-                    if disagreement:
-                        result = replace(result, status='conflict', answer=ABSTENTION_TEXT, reason='Literal and vector evidence conflict.')
-                if mode == 'hybrid' and plan is not None:
-                    evidence = self._fuse(graph_items=g.evidence, vector_items=v.evidence)
-                    disagreement = (v.status == 'conflict' or (g.status == v.status == 'answered'
-                                    and normalize_name(v.answer.rstrip('.')) != normalize_name(g.answer.rstrip('.'))))
-                    if disagreement:
-                        result = replace(g, status='conflict', answer=ABSTENTION_TEXT,
-                                         reason='Graph and vector answers disagree.', evidence=evidence)
+
+            literal, scanned = (
+
+                lookup_role(
+                    self,
+                    question,
+                )
+
+                if (
+                    self.literal_lookup_enabled
+
+                    and plan is None
+
+                    and mode in (
+                        "auto",
+                        "hybrid",
+                    )
+                )
+
+                else (None, 0)
+            )
+
+            # ---------------------------------------------------------
+            # Stage 3 — Graph execution
+            # ---------------------------------------------------------
+
+            graph_result = (
+
+                self._graph(
+                    question,
+                    plan,
+                )
+
+                if mode != "vector"
+
+                else None
+            )
+
+            if (self.extended_facts and self.literal_lookup_enabled and mode == 'auto'
+                    and literal is None and graph_result.status in ('unresolved', 'unsupported', 'answered')):
+                from .fact_lookup import lookup_fact
+                literal, extra_scanned = lookup_fact(self, question)
+                scanned += extra_scanned
+
+            # ---------------------------------------------------------
+            # Stage 4 — Explicit graph-only mode
+            # ---------------------------------------------------------
+
+            if mode == "graph":
+
+                record_inference(InferenceCode.EXPLICIT_GRAPH_ONLY)
+                result = graph_result
+
+                selected_route = "graph"
+
+            # ---------------------------------------------------------
+            # Stage 5 — Auto mode with supported graph query
+            # ---------------------------------------------------------
+
+            elif (
+                mode == "auto"
+                and plan is not None
+            ):
+
+                result = graph_result
+
+                selected_route = "graph"
+
+                # ---------------------------------------------
+                # Controlled graph-to-vector fallback
+                # ---------------------------------------------
+
+                if (literal is not None and self.extended_facts and graph_result.status == 'answered'):
+                    # A graph edge is not a corpus-wide consistency proof.
+                    if literal.status != 'answered' or normalize_name(literal.answer) != normalize_name(graph_result.answer):
+                        result = replace(graph_result, status='conflict', answer=ABSTENTION_TEXT,
+                                         reason='Graph and direct source facts conflict or are uncertain.')
+                elif literal is not None and self.extended_facts:
+                    result = replace(literal, graph_searches=graph_result.graph_searches,
+                                     graph_expansions=graph_result.graph_expansions,
+                                     graph_edges_examined=graph_result.graph_edges_examined)
+                    selected_route = 'graph_to_literal'
+                    fallback_attempted = True
+                    fallback_reason = graph_result.reason
+
+                elif self._can_vector_fallback(
+                    plan,
+                    graph_result,
+                    question,
+                ):
+
+                    fallback_reason = (
+                        graph_result.reason
+                    )
+
+                    # Eligibility has already been established by the
+                    # conservative direct or verified-chain predicate. The
+                    # runtime policy and request must both authorize
+                    # generation before a generation-enabled RAG is called.
+                    decision = decide_graph_fallback(
+                        eligible=True,
+                        generation_enabled=self.vector.config.generation_enabled,
+                        generation_requested=allow_generation,
+                        adaptive_generation_fallback=self.adaptive_generation_fallback,
+                    )
+                    record_inference(decision.code)
+
+                    if not decision.permitted:
+
+                        result = replace(
+                            graph_result,
+
+                            reason=(
+                                "Graph unresolved; "
+                                "deterministic fallback "
+                                "requires a generation-disabled "
+                                "vector engine."
+                            ),
+                        )
+
+                        fallback_attempted = False
+
+                        selected_route = "graph"
+
                     else:
-                        result = replace(g, evidence=evidence)
-                    result = replace(result, embedding_calls=v.embedding_calls, vector_queries=v.vector_queries,
-                                     llm_calls=v.llm_calls, tokens=v.tokens, vector_source=v.vector_source)
+
+                        fallback_attempted = True
+
+                        selected_route = (
+                            "graph_to_vector"
+                        )
+
+                        vector_result = self._vector(
+                            question,
+
+                            allow_generation=decision.allow_generation,
+                        )
+
+                        # Preserve actual graph work that
+                        # occurred before vector fallback.
+
+                        result = replace(
+                            vector_result,
+
+                            paths=graph_result.paths,
+
+                            graph_searches=(
+                                graph_result.graph_searches
+                            ),
+
+                            graph_expansions=(
+                                graph_result.graph_expansions
+                            ),
+
+                            graph_edges_examined=(
+                                graph_result.graph_edges_examined
+                            ),
+
+                            reason=(
+                                "Graph unresolved; "
+                                "vector fallback: "
+                                + vector_result.reason
+                            ),
+                        )
+
+            # ---------------------------------------------------------
+            # Stage 6 — Auto literal answer
+            # ---------------------------------------------------------
+
+            elif (
+                mode == "auto"
+                and literal is not None
+            ):
+
+                result = literal
+
+                selected_route = "literal"
+
+            # ---------------------------------------------------------
+            # Stage 7 — Preserve terminal graph outcomes
+            # ---------------------------------------------------------
+
+            elif (
+                mode == "hybrid"
+
+                and graph_result.status in (
+                    "conflict",
+                    "ambiguous",
+                    "incomplete",
+                )
+            ):
+
+                result = graph_result
+
+                selected_route = "graph"
+
+            # ---------------------------------------------------------
+            # Stage 8 — Vector or combined Hybrid execution
+            # ---------------------------------------------------------
+
+            else:
+
+                vector_result = self._vector(
+                    question,
+                    allow_generation,
+                )
+
+                result = vector_result
+
+                selected_route = "vector"
+
+                # ---------------------------------------------
+                # Compare literal and vector answers
+                # ---------------------------------------------
+
+                if (
+                    mode == "hybrid"
+
+                    and literal is not None
+                ):
+
+                    selected_route = (
+                        "literal_vector"
+                    )
+
+                    disagreement = (
+
+                        literal.status
+                        == "conflict"
+
+                        or vector_result.status
+                        == "conflict"
+
+                        or (
+
+                            literal.status
+                            == vector_result.status
+                            == "answered"
+
+                            and normalize_name(
+                                vector_result.answer.rstrip(".")
+                            )
+
+                            != normalize_name(
+                                literal.answer.rstrip(".")
+                            )
+                        )
+                    )
+
+                    evidence = self._fuse(
+
+                        literal_items=(
+                            literal.evidence
+                        ),
+
+                        vector_items=(
+                            vector_result.evidence
+                        ),
+                    )
+
+                    result = replace(
+                        literal,
+
+                        evidence=evidence,
+
+                        embedding_calls=(
+                            vector_result.embedding_calls
+                        ),
+
+                        vector_queries=(
+                            vector_result.vector_queries
+                        ),
+
+                        llm_calls=(
+                            vector_result.llm_calls
+                        ),
+
+                        tokens=(
+                            vector_result.tokens
+                        ),
+
+                        vector_source=(
+                            vector_result.vector_source
+                        ),
+                    )
+
+                    if disagreement:
+
+                        result = replace(
+                            result,
+
+                            status="conflict",
+
+                            answer=ABSTENTION_TEXT,
+
+                            reason=(
+                                "Literal and vector "
+                                "evidence conflict."
+                            ),
+                        )
+
+                # ---------------------------------------------
+                # Compare graph and vector answers
+                # ---------------------------------------------
+
+                if (
+                    mode == "hybrid"
+
+                    and plan is not None
+                ):
+
+                    selected_route = (
+                        "graph_vector"
+                    )
+
+                    evidence = self._fuse(
+
+                        graph_items=(
+                            graph_result.evidence
+                        ),
+
+                        vector_items=(
+                            vector_result.evidence
+                        ),
+                    )
+
+                    disagreement = (
+
+                        vector_result.status
+                        == "conflict"
+
+                        or (
+
+                            graph_result.status
+                            == vector_result.status
+                            == "answered"
+
+                            and normalize_name(
+                                vector_result.answer.rstrip(".")
+                            )
+
+                            != normalize_name(
+                                graph_result.answer.rstrip(".")
+                            )
+                        )
+                    )
+
+                    if disagreement:
+
+                        result = replace(
+                            graph_result,
+
+                            status="conflict",
+
+                            answer=ABSTENTION_TEXT,
+
+                            reason=(
+                                "Graph and vector "
+                                "answers disagree."
+                            ),
+
+                            evidence=evidence,
+                        )
+
+                    else:
+
+                        result = replace(
+                            graph_result,
+
+                            evidence=evidence,
+                        )
+
+                    result = replace(
+                        result,
+
+                        embedding_calls=(
+                            vector_result.embedding_calls
+                        ),
+
+                        vector_queries=(
+                            vector_result.vector_queries
+                        ),
+
+                        llm_calls=(
+                            vector_result.llm_calls
+                        ),
+
+                        tokens=(
+                            vector_result.tokens
+                        ),
+
+                        vector_source=(
+                            vector_result.vector_source
+                        ),
+                    )
+
+            # ---------------------------------------------------------
+            # Stage 9 — Revalidate snapshot before returning
+            # ---------------------------------------------------------
+
             self._check()
-            return replace(result, mode=mode, literal_scan_chunks=scanned, elapsed_ms=(perf_counter()-start)*1000)
+
+            # Record terminal route decisions without source or query text.
+            if selected_route in ("literal", "graph_to_literal"):
+                if result.status == "answered":
+                    record_inference(InferenceCode.LITERAL_ANSWER)
+            elif selected_route == "graph" and mode != "graph":
+                if result.status == "answered":
+                    record_inference(InferenceCode.GRAPH_ANSWER)
+                else:
+                    record_inference(InferenceCode.GRAPH_TERMINAL)
+
+            # ---------------------------------------------------------
+            # Stage 10 — Publish actual execution metrics
+            # ---------------------------------------------------------
+
+            return replace(
+                result,
+
+                mode=mode,
+
+                literal_scan_chunks=scanned,
+
+                elapsed_ms=(
+                    perf_counter()
+                    - started
+                ) * 1000,
+
+                selected_route=selected_route,
+
+                fallback_attempted=(
+                    fallback_attempted
+                ),
+
+                fallback_reason=(
+                    fallback_reason
+                ),
+            )

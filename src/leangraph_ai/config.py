@@ -274,6 +274,9 @@ class IntelligentRAGConfig(RAGConfig):
 
     abstain_on_unresolved_scoped_fact: bool = True
 
+    # Opt-in pilot: independently provable scoped claims only.
+    verified_claim_recovery: bool = False
+
 
 @dataclass(frozen=True, slots=True)
 class GraphConfig:
