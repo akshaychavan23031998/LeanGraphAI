@@ -4,6 +4,17 @@ version = "0.1.0"
 description = "A local-first, resource-efficient and model-agnostic document intelligence framework."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
+license = "Apache-2.0"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+authors = [{name = "Akshay Ram Chavan"}]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Operating System :: Microsoft :: Windows",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 
 keywords = [
     "artificial-intelligence",
@@ -23,11 +34,11 @@ dependencies = [
     "numpy==2.5.5",
     "psutil>=7.2.2",
     "pydantic>=2.14.4",
-    "pypdf==6.21.2",
+    "pypdf==6.21.4",
     "python-multipart>=0.0.34",
-    "sentence-transformers==5.5.1",
+    "sentence-transformers==5.6.0",
     "torch==2.15.0",
-    "transformers==5.5.4",
+    "transformers==5.10.4",
     "uvicorn>=0.55.0",
 ]
 
@@ -35,6 +46,8 @@ dependencies = [
 Homepage = "https://github.com/akshaychavan23031998/LeanGraphAI"
 Repository = "https://github.com/akshaychavan23031998/LeanGraphAI"
 Issues = "https://github.com/akshaychavan23031998/LeanGraphAI/issues"
+Documentation = "https://github.com/akshaychavan23031998/LeanGraphAI/blob/main/README.md"
+Changelog = "https://github.com/akshaychavan23031998/LeanGraphAI/blob/main/CHANGELOG.md"
 
 [project.scripts]
 leangraph-ai = "leangraph_ai:main"

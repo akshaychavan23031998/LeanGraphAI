@@ -1,7 +1,9 @@
 """Persistent ChromaDB vector storage provider."""
 
 import math
+import os
 from typing import Any
+from pathlib import Path
 
 import chromadb
 import numpy as np
@@ -24,6 +26,49 @@ from .schemas import (
     StoredDocument,
     VectorRecord,
 )
+
+
+class _EmbeddedSettings(Settings):
+    """Use only explicit settings and library defaults, never ambient sources."""
+
+    @classmethod
+    def settings_customise_sources(
+        cls, settings_cls, init_settings, env_settings,
+        dotenv_settings, file_secret_settings,
+    ):
+        return (init_settings,)
+
+
+def _embedded_settings() -> Settings:
+    return _EmbeddedSettings(
+        _env_file=None,
+        chroma_api_impl="chromadb.api.rust.RustBindingsAPI",
+        anonymized_telemetry=False,
+        allow_reset=False,
+    )
+
+
+def _validate_persist_directory(path: Path) -> Path:
+    """Reject redirected vector storage before Chroma opens persisted state.
+
+    Validation deliberately walks the original absolute path before resolving
+    it. This protects the supported trusted-local-workspace boundary from
+    ordinary symlink/junction redirection; it does not eliminate filesystem
+    races or establish ownership/integrity of an existing database.
+    """
+    original = Path(path)
+    if not original.is_absolute():
+        original = Path.cwd() / original
+    original = Path(os.path.abspath(original))
+    current = original
+    while current != current.parent:
+        is_junction = getattr(current, "is_junction", lambda: False)()
+        if current.is_symlink() or is_junction:
+            raise ConfigurationError(
+                "Chroma persistence directories may not be symbolic links or junctions."
+            )
+        current = current.parent
+    return original.resolve()
 
 
 class ChromaVectorStore(BaseVectorStore):
@@ -85,18 +130,26 @@ class ChromaVectorStore(BaseVectorStore):
 
         try:
 
-            self.config.persist_directory.mkdir(
+            original_persist_directory = Path(self.config.persist_directory)
+            persist_directory = _validate_persist_directory(
+                original_persist_directory
+            )
+            persist_directory.mkdir(
                 parents=True,
                 exist_ok=True,
             )
 
+            # Recheck after creation: a concurrently replaced path must not be
+            # handed to Chroma as a different storage target.
+            persist_directory = _validate_persist_directory(
+                original_persist_directory
+            )
+
             self._client = chromadb.PersistentClient(
                 path=str(
-                    self.config.persist_directory
+                    persist_directory
                 ),
-                settings=Settings(
-                    anonymized_telemetry=False,
-                ),
+                settings=_embedded_settings(),
             )
 
             expected_metadata = {

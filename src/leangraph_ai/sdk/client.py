@@ -19,7 +19,7 @@ from pydantic import BaseModel, ValidationError
 
 from leangraph_ai.runtime import contracts, resources
 from leangraph_ai.runtime.session import RuntimeSession
-from leangraph_ai.runtime.workspace import MAX_DOCS, MAX_FILE, SAFE_HASH, SAFE_ID, validate_filename
+from leangraph_ai.runtime.workspace import MAX_DOCS, MAX_FILE, SAFE_HASH, SAFE_ID, validate_filename, validate_workspace_path
 
 from . import schemas as s
 from .errors import (
@@ -93,7 +93,10 @@ def _identifier(value, pattern=None):
 def _workspace_path(root):
     if not isinstance(root, (str, Path)) or (isinstance(root, str) and not root.strip()):
         raise SDKValidationError()
-    path = Path(root).resolve()
+    try:
+        path = validate_workspace_path(root)
+    except Exception:
+        raise SDKValidationError() from None
     if path.exists():
         if not path.is_dir():
             raise SDKValidationError()

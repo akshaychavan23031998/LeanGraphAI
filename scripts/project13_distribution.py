@@ -94,6 +94,13 @@ def metadata_check(raw, project):
     require(sorted(map(compact, m.get_all('Requires-Dist', []))) ==
             sorted(map(compact, project['dependencies'])), 'Runtime dependency mismatch')
     require(m['Description-Content-Type'] == 'text/markdown', 'README content type mismatch')
+    if 'license' in project:
+        require(m['License-Expression'] == project['license'], 'License expression mismatch')
+        require(sorted(m.get_all('License-File', [])) == sorted(project['license-files']), 'License file metadata mismatch')
+        require(sorted(m.get_all('Classifier', [])) == sorted(project.get('classifiers', [])), 'Classifier mismatch')
+        require(m['Summary'] == project['description'], 'Description mismatch')
+        require(m['Author'] == project['authors'][0]['name'], 'Author mismatch')
+        require(set(m.get_all('Project-URL', [])) == {f'{k}, {v}' for k,v in project['urls'].items()}, 'Project URL mismatch')
 
 
 def verify_record(files, record):
@@ -112,10 +119,12 @@ def verify_artifact(path, repo=ROOT):
     project, source = project_contract(repo)
     stem = project['name'].replace('-', '_') + '-' + project['version']
     files = archive_files(path)
+    licenses = {safe_name(n): (repo / n).read_bytes() for n in project.get('license-files', [])}
     if path.suffix == '.whl':
         require(path.name == stem + '-py3-none-any.whl', 'Unexpected wheel filename/tag')
         prefix = stem + '.dist-info/'
         allowed = set(source) | {prefix + p for p in ('METADATA', 'WHEEL', 'RECORD', 'entry_points.txt')}
+        allowed |= {prefix + 'licenses/' + n for n in licenses}
         require(set(files) == allowed, f'Wheel inventory mismatch: {sorted(set(files) ^ allowed)}')
         metadata_check(files[prefix + 'METADATA'], project)
         wheel = BytesParser().parsebytes(files[prefix + 'WHEEL'])
@@ -124,15 +133,20 @@ def verify_artifact(path, repo=ROOT):
         parser.read_string(files[prefix + 'entry_points.txt'].decode())
         require(dict(parser['console_scripts']) == project['scripts'], 'Entry point mismatch')
         verify_record(files, prefix + 'RECORD')
+        for n, raw in licenses.items():
+            require(normalized(files[prefix + 'licenses/' + n]) == normalized(raw), 'Wheel license content mismatch')
         actual = {p: files[p] for p in source}
     else:
         require(path.name == stem + '.tar.gz', 'Unexpected sdist filename')
         prefix = stem + '/'
         allowed = {prefix + 'src/' + p for p in source} | {prefix + p for p in ('PKG-INFO', 'pyproject.toml', 'pyproject.toml.orig', 'README.md')}
+        allowed |= {prefix + n for n in licenses}
         # uv_build may omit its optional original-pyproject copy in a future build.
         required = allowed - {prefix + 'pyproject.toml.orig'}
         require(required <= set(files) <= allowed, f'Sdist inventory mismatch: {sorted(set(files) ^ required)}')
         metadata_check(files[prefix + 'PKG-INFO'], project)
+        for n, raw in licenses.items():
+            require(normalized(files[prefix + n]) == normalized(raw), 'Sdist license content mismatch')
         require(tomllib.loads(files[prefix + 'pyproject.toml'].decode())['project'] == project, 'Sdist project metadata mismatch')
         require(normalized(files[prefix + 'README.md']) == normalized((repo / 'README.md').read_bytes()), 'Sdist README mismatch')
         if prefix + 'pyproject.toml.orig' in files:
@@ -324,7 +338,7 @@ def main():
         before = runner.run(['git', 'status', '--porcelain=v1', '--untracked-files=all'], cwd=ROOT)
         runner.report.update({'head': head, 'git_status_before': before, 'uv': runner.run(['uv', '--version']).strip()})
         # Record the exact package/metadata inputs, including any README edits.
-        inputs = [ROOT / 'README.md', ROOT / 'pyproject.toml', ROOT / 'uv.lock', *(ROOT / 'src' / 'leangraph_ai').rglob('*.py')]
+        inputs = [ROOT / 'README.md', ROOT / 'pyproject.toml', ROOT / 'uv.lock', *(ROOT / n for n in project_contract(ROOT)[0].get('license-files', [])), *(ROOT / 'src' / 'leangraph_ai').rglob('*.py')]
         hashes = {str(p.relative_to(ROOT)): digest(p.read_bytes()) for p in inputs}
         runner.report['input_hashes'] = hashes
         constraints = root / 'locked-runtime.txt'

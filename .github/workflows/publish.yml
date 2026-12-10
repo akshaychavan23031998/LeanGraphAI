@@ -1,0 +1,82 @@
+name: Verify and publish LeanGraphAI
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Full reviewed main commit SHA
+        required: true
+        type: string
+      publish:
+        description: Publish to public PyPI only after local release gates pass
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: leangraphai-pypi
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.repository == 'akshaychavan23031998/LeanGraphAI' && github.sha == inputs.expected_sha
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install release tooling
+        run: python -m pip install uv==0.13.13 twine pip-audit pytest
+      - name: Sync locked project environment
+        run: uv sync --locked --dev --no-python-downloads
+      - name: Scan reachable history and release source
+        run: |
+          scanner=ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:e4037a313035c932d6b14b934edc5da9bbf6212b52da0b94870e1448ed4b8e2b
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/repo:ro" "$scanner" git --log-opts="--all" --redact=100 /repo
+          snapshot=$(mktemp -d)
+          git archive HEAD | tar -x -C "$snapshot"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$snapshot:/source:ro" "$scanner" dir --redact=100 /source
+      - name: Check release source and audit locked dependencies
+        run: |
+          uv lock --check
+          uv export --locked --no-dev --no-emit-project --no-hashes --format requirements-txt --output-file /tmp/runtime.txt
+          pip-audit --no-deps --disable-pip -r /tmp/runtime.txt
+          uv run --locked --offline python -m pytest tests/test_project13_distribution.py tests/test_project14_release.py tests/test_project14_chroma_security.py tests/test_project14_security_c.py tests/test_vector_store.py -q
+      - name: Build and validate artifacts
+        run: |
+          printf 'uv_build==0.13.13\n' > /tmp/build-constraints.txt
+          uv build --python "$(command -v python)" --no-python-downloads --build-constraints /tmp/build-constraints.txt --out-dir release-dist
+          python -c "from pathlib import Path; from scripts.project13_distribution import verify_artifact; p=Path('release-dist'); w=list(p.glob('*.whl')); s=list(p.glob('*.tar.gz')); assert len(w)==len(s)==1; [print(verify_artifact(x)['sha256'], x.name) for x in w+s]"
+          python -m twine check --strict release-dist/*.whl release-dist/*.tar.gz
+          mkdir publish-dist
+          cp release-dist/*.whl release-dist/*.tar.gz publish-dist/
+          (cd publish-dist && sha256sum *.whl *.tar.gz > ../SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-distributions
+          path: |
+            publish-dist/
+            SHA256SUMS.txt
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: inputs.publish && github.ref == 'refs/heads/main' && github.sha == inputs.expected_sha && github.repository == 'akshaychavan23031998/LeanGraphAI'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-distributions
+          path: release
+      - name: Verify transferred artifact hashes
+        run: cd release/publish-dist && sha256sum -c ../SHA256SUMS.txt
+      - uses: pypa/gh-action-pypi-publish@ed0c53931b1dc9bd32cbe73a98c7f6766f8a527e
+        with:
+          packages-dir: release/publish-dist/
+          skip-existing: false

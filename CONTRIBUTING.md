@@ -1,0 +1,3 @@
+# Contributing
+
+Open an issue before substantial changes. Use Python 3.12 and `uv sync --locked`; follow existing conventions and add focused tests. Run `uv run --locked python -m pytest -q`. For real-engine and browser verification see the distribution guide. Do not commit local workspaces, credentials, private PDFs, caches or model weights. Use synthetic fixtures. Preserve citation validation, explicit generation consent and resource limits. Contributions to project-owned code are under Apache-2.0; submit only material you have permission to distribute. Identify third-party material and required notices.

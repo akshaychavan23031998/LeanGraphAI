@@ -3,6 +3,7 @@ from contextlib import closing
 from hashlib import sha256
 import json
 import multiprocessing as mp
+import os
 from pathlib import Path
 import re
 import shutil
@@ -22,6 +23,24 @@ MAX_EVENTS = 500
 SAFE_ID = re.compile(r'[a-f0-9]{32}\Z')
 SAFE_HASH = re.compile(r'[a-f0-9]{64}\Z')
 SAFE_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_. -]{0,119}\.pdf\Z', re.I)
+
+
+def validate_workspace_path(root):
+    """Reject symlink/junction redirection in the original workspace path.
+
+    This protects the trusted local workspace boundary, but cannot eliminate
+    filesystem races or establish ownership/integrity of existing contents.
+    """
+    path = Path(root)
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    path = Path(os.path.abspath(path))
+    current = path
+    while current != current.parent:
+        if current.is_symlink() or getattr(current, 'is_junction', lambda: False)():
+            raise AppError('Workspace path may not be a symbolic link or junction.')
+        current = current.parent
+    return path.resolve()
 
 
 def validate_filename(name):
@@ -139,7 +158,7 @@ class Workspace:
     Raw Workspace calls are internal. Restart rebuilds from the manifest.
     """
     def __init__(self, root, *, worker_factory=Worker):
-        self.root = Path(root).resolve()
+        self.root = validate_workspace_path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock = WorkspaceLock(self.root/'app.lock')
         self.worker = None
