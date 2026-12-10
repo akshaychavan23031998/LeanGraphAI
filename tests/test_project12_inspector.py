@@ -41,7 +41,10 @@ def runtime():
         def get(self, ids, include):
             assert ids == ['batch:chunk']
             return {'ids':ids,'documents':['Text'],'metadatas':[metadata], 'embeddings':[[.6,.8]]}
-    store = NS(_collection=Collection(),embedding_revision='fixture')
+    store = NS(_collection=Collection(),embedding_revision='fixture', inspect_vector=lambda record_id, include_embedding: {
+        'id': record_id, 'text': 'Text', 'metadata': metadata,
+        **({'embedding': [.6, .8]} if include_embedding else {})
+    })
     index = NS(vector_engine=NS(store=store, info=Info), snapshot=lambda:NS(documents=[NS(document_id='doc',index_batch_id='batch',chunk_ids=['batch:chunk'])]))
     return NS(documents=[{'id':'appdoc','engine_document_id':'doc'}], chunks={'chunk':chunk},
               engine=NS(_check=lambda:None), search=NS(index_engine=index), stats={}, warnings=[])

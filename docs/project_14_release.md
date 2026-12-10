@@ -2,6 +2,8 @@
 
 Baseline: commit ffa7ce08882b631b276426a843d43d38aa3b2a4d. Apache-2.0 approved by maintainer, subject to third-party rights. No intelligence changes or dependency upgrades in this patch. Package is not published by installing this patch.
 
+Root Remediation Batch 1 replaces the vulnerable ChromaDB runtime dependency with SQLite + NumPy exact local search. The four historical Chroma advisories are not patched in Chroma; they are removed from the default runtime dependency graph. Existing Chroma persistence is detected and rejected with explicit reindex guidance rather than silently overwritten. Final audit, distribution rebuild and full regression remain required.
+
 ## Local verification before committing
 
 1. Check `uv lock --check` (do not regenerate blindly). Run `uv run --locked --offline python -m pytest tests/test_project13_distribution.py tests/test_project14_release.py -q`.

@@ -28,7 +28,6 @@ keywords = [
 ]
 
 dependencies = [
-    "chromadb==1.5.9",
     "fastapi>=0.165.2",
     "networkx==3.7",
     "numpy==2.5.5",
