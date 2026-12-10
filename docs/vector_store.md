@@ -7,7 +7,7 @@ The vector store provides persistent local storage
 and semantic retrieval of document embeddings.
 
 It connects the LeanGraphAI embedding engine with
-ChromaDB through a database-independent interface.
+SQLite + NumPy through a database-independent interface. ChromaDB is not a runtime dependency.
 
 ## Architecture
 
@@ -18,8 +18,8 @@ flowchart TD
     C --> D[MiniLM Embedding Provider]
     D --> E[Vector Records]
     E --> F[BaseVectorStore]
-    F --> G[ChromaVectorStore]
-    G --> H[(Persistent ChromaDB)]
+    F --> G[SQLiteVectorStore]
+    G --> H[(SQLite vectors.sqlite3)]
 
     Q[User Query] --> B
     B --> C
@@ -33,10 +33,10 @@ flowchart TD
 
 | Property | Value |
 |---|---|
-| Database | ChromaDB |
-| Version | 1.5.9 |
+| Database | SQLite + NumPy |
+| Version | Schema version 1 |
 | Storage | Persistent local |
-| Index | HNSW |
+| Index | Deterministic exact scan |
 | Distance | Cosine |
 | Default embedding model | all-MiniLM-L6-v2 |
 | Default embedding dimensions | 384 |
