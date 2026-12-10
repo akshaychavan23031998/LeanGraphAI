@@ -219,4 +219,6 @@ Projects 1–11 form the engine foundation. Project 12 integrates and verifies t
 
 ## Third-party terms and security
 
+The v0.1.0 release candidate retains `chromadb==1.5.9`, which has four unresolved upstream advisories. They are not fixed by LeanGraphAI. The supported configuration is embedded, local and single-user; do not expose a standalone ChromaDB server, import arbitrary persisted Chroma directories, or use the application as a multi-tenant security boundary. Review the security policy before sensitive-data use. Root-level remediation is deferred to Project 15 and remains subject to security-owner review.
+
 See [third-party notices](https://github.com/akshaychavan23031998/LeanGraphAI/blob/main/THIRD_PARTY_NOTICES.md), [model licenses](https://github.com/akshaychavan23031998/LeanGraphAI/blob/main/docs/model_licenses.md), and [security policy](https://github.com/akshaychavan23031998/LeanGraphAI/blob/main/SECURITY.md). Model weights are separately provisioned. Qwen 3B variants may have research-license restrictions. Use only trusted local workspaces and model caches.

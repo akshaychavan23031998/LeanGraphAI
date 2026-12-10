@@ -25,3 +25,9 @@ Confirm PyPI project/version and artifact hashes against the successful workflow
 ## Batch C acceptance status
 
 Gitleaks 8.30.1 maintainer logs: history and 387-file pre-Batch-C source snapshot both exit 0, no leaks detected. Rescan final source after edits. The four Chroma advisories remain under investigation; no VEX exclusion is approved. Third-party metadata review is incomplete. The raw audit still blocks publication. See model and dependency inventory documents.
+
+## Controlled v0.1.0 release preparation
+
+This branch prepares documentation and an independent risk-acceptance proposal for the existing RC2 implementation. It does not change runtime behavior, dependency versions, `pyproject.toml`, `uv.lock`, or the active fail-closed publishing workflow.
+
+The raw audit for `chromadb==1.5.9` reports five entries representing four distinct unresolved advisories. No fixed versions were reported. The absence of a Chroma HTTP server lowers exposure but does not establish universal non-applicability, particularly for persisted configuration and downstream deployment. Publication requires a separate security-owner decision; this branch activates no exception. A proposed temporary acceptance expires 2027-01-10 and must be reassessed on dependency, source, supported-interface, deployment or threat-boundary change.
