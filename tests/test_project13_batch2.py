@@ -625,7 +625,7 @@ def test_evaluation_result_and_normal_worker_restart(tmp_path,monkeypatch):
         assert calls==['normal_start','normal_close','eval_start','eval_close','normal_start']
 
 
-REAL = pytest.mark.skipif(os.environ.get('RUN_LEANGRAPH_REAL_APP')!='1',reason='Opt-in real cached MiniLM and ChromaDB integration')
+REAL = pytest.mark.skipif(os.environ.get('RUN_LEANGRAPH_REAL_APP')!='1',reason='Opt-in real cached MiniLM and current SQLite integration')
 FIXTURES = Path(__file__).resolve().parents[1]/'datasets'/'project11'/'transfer_pdfs'
 
 

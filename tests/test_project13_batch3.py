@@ -27,7 +27,7 @@ from leangraph_ai.sdk import (
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / 'datasets' / 'project11' / 'transfer_pdfs'
 REAL = pytest.mark.skipif(os.environ.get('RUN_LEANGRAPH_REAL_APP') != '1',
-                         reason='Opt-in real cached MiniLM and ChromaDB integration')
+                         reason='Opt-in real cached MiniLM and current SQLite integration')
 
 
 def environment():

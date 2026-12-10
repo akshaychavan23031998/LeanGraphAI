@@ -221,7 +221,7 @@ from urllib.request import url2pathname
 import leangraph_ai as package
 assert 'leangraph_ai.sdk' not in sys.modules
 from leangraph_ai import LeanGraphAI
-assert not any(k in sys.modules for k in ('torch','chromadb','sentence_transformers','fastapi'))
+assert not any(k in sys.modules for k in ('torch','sentence_transformers','fastapi'))
 assert not any(k.startswith('apps.backend') for k in sys.modules)
 root = pathlib.Path(package.__file__).resolve().parent
 site = pathlib.Path(sysconfig.get_path('purelib')).resolve()
