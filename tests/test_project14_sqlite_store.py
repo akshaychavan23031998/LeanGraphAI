@@ -126,6 +126,44 @@ def test_search_uses_bounded_fetchmany_and_top_k(monkeypatch, tmp_path):
         store.close()
 
 
+def test_search_matches_independent_bruteforce_cosine_oracle(tmp_path):
+    rng = np.random.default_rng(1047)
+    vectors = {}
+    records = []
+    for index in range(8):
+        vector = rng.normal(size=3).astype(np.float32)
+        vectors[f"id-{index}"] = vector
+        records.append(VectorRecord(f"id-{index}", f"text-{index}", vector, {"group": "even" if index % 2 == 0 else "odd"}))
+    # Deliberate exact tie: both records have the same cosine score for this query.
+    vectors["tie-a"] = np.array([1, 0, 0], dtype=np.float32)
+    vectors["tie-b"] = np.array([1, 0, 0], dtype=np.float32)
+    records.extend([
+        VectorRecord("tie-a", "tie-a", vectors["tie-a"], {"group": "tie"}),
+        VectorRecord("tie-b", "tie-b", vectors["tie-b"], {"group": "tie"}),
+    ])
+    query = np.array([0.7, -0.2, 0.4], dtype=np.float32)
+    store = SQLiteVectorStore("model", 3, VectorStoreConfig(persist_directory=tmp_path))
+    try:
+        store.add(records)
+        scenarios = [(1, None), (3, None), (99, None), (3, {"group": "even"}), (99, {"group": "tie"})]
+        for top_k, where in scenarios:
+            eligible = [r for r in records if where is None or r.metadata == where]
+            expected = []
+            q = query.astype(np.float64)
+            for item in eligible:
+                v = item.embedding.astype(np.float64)
+                similarity = float(np.dot(q, v) / (np.linalg.norm(q) * np.linalg.norm(v)))
+                expected.append((similarity, item.id, 1.0 - similarity))
+            expected.sort(key=lambda item: (-item[0], item[1]))
+            actual = store.search(query, top_k=top_k, where=where)
+            assert [item.id for item in actual] == [item[1] for item in expected[:top_k]]
+            for result, (_, _, distance) in zip(actual, expected[:top_k]):
+                assert result.similarity == pytest.approx(1.0 - distance, abs=1e-6)
+                assert result.distance == pytest.approx(distance, abs=1e-6)
+    finally:
+        store.close()
+
+
 def test_public_chroma_name_is_explicit_compatibility_wrapper(tmp_path):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")

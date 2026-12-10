@@ -194,6 +194,15 @@ class Workspace:
             revision, documents, models = db.execute('SELECT revision, documents, models FROM manifest WHERE id=1').fetchone()
         return revision, json.loads(documents), json.loads(models)
 
+    def legacy_vector_storage(self):
+        """Return legacy Chroma markers without opening or interpreting them."""
+        vector_root = self.root / 'vectors'
+        markers = tuple(path for path in (
+            vector_root / 'chroma.sqlite3',
+            vector_root / 'chroma-collections.parquet',
+        ) if path.exists())
+        return markers
+
     def entries(self, docs):
         entries = []
         for d in docs:
@@ -241,6 +250,12 @@ class Workspace:
         return self.worker.initial
 
     def ensure(self):
+        if self.legacy_vector_storage() and not self.state()[1]:
+            raise AppError(
+                'Legacy Chroma storage detected. It was not opened or overwritten. '
+                'Verified original source documents are required for safe reindexing.',
+                409,
+            )
         if self._evaluation_worker is not None:
             self.stop_worker()
         if self.worker is None or not self.worker.alive:
