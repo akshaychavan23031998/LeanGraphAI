@@ -17,7 +17,7 @@ from leangraph_ai.exceptions import (
 
 from .base import BaseVectorStore
 
-from .chroma_store import ChromaVectorStore
+from .sqlite_store import SQLiteVectorStore
 
 from .schemas import (
     CollectionInfo,
@@ -59,10 +59,11 @@ class VectorStoreEngine:
 
         provider = self.embedding_engine.provider
 
+        self._owns_store = store is None
         self.store = (
             store
             if store is not None
-            else ChromaVectorStore(
+            else SQLiteVectorStore(
                 embedding_model=provider.model_name,
 
                 embedding_dimensions=provider.dimensions,
@@ -305,6 +306,8 @@ class VectorStoreEngine:
         """Release embedding model references."""
 
         self.embedding_engine.unload()
+        if self._owns_store and hasattr(self.store, "close"):
+            self.store.close()
 
     def __enter__(self):
 

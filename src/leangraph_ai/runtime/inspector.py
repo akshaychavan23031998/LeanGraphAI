@@ -18,7 +18,7 @@ class Inspector:
                 engine = r.search.index_engine.vector_engine
                 info = asdict(engine.info())
                 info.pop('persist_directory', None)
-                info['embedding_revision'] = engine.store.embedding_revision
+                info['embedding_revision'] = getattr(engine.store, 'embedding_revision', 'unspecified')
             return {'documents': r.documents, 'stats': r.stats, 'collection': info,
                     'warnings': r.warnings[:100],
                     'processing': getattr(r,'inspector_processing',None)}
@@ -131,12 +131,10 @@ class Inspector:
             raise ValueError('Inactive vector record')
         engine = r.search.index_engine.vector_engine
         store = engine.store
-        # Chroma-specific inspector, intentionally isolated from provider-neutral SDK.
-        fields = ['documents', 'metadatas'] + (['embeddings'] if include_embedding else [])
-        raw = store._collection.get(ids=[record_id], include=fields)
-        if raw['ids'] != [record_id] or raw['documents'][0] != chunk.text:
+        raw = store.inspect_vector(record_id, include_embedding)
+        if raw is None or raw['text'] != chunk.text:
             raise ValueError('Vector record source mismatch')
-        metadata = raw['metadatas'][0]
+        metadata = raw['metadata']
         if any(metadata.get(k) != v for k,v in chunk.metadata().items()) or metadata.get('index_batch_id') != doc.index_batch_id or metadata.get('chunk_id') != chunk.id:
             raise ValueError('Vector metadata mismatch')
         info = engine.info()
@@ -144,7 +142,7 @@ class Inspector:
                   'model': info.embedding_model, 'dimensions': info.embedding_dimensions,
                   'collection': info.name, 'distance_metric': info.distance_metric}
         if include_embedding:
-            values = [float(v) for v in raw['embeddings'][0]]
+            values = [float(v) for v in raw.get('embedding', [])]
             if len(values) != info.embedding_dimensions or not all(isfinite(v) for v in values):
                 raise ValueError('Invalid stored embedding')
             result.update(embedding=values, l2_norm=sqrt(sum(v*v for v in values)),

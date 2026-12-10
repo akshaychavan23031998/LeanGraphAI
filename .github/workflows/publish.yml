@@ -34,11 +34,23 @@ jobs:
         run: uv sync --locked --dev --no-python-downloads
       - name: Scan reachable history and release source
         run: |
-          scanner=ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:e4037a313035c932d6b14b934edc5da9bbf6212b52da0b94870e1448ed4b8e2b
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/repo:ro" "$scanner" git --log-opts="--all" --redact=100 /repo
+          set -euo pipefail
+          version=8.30.1
+          archive="gitleaks_${version}_linux_x64.tar.gz"
+          expected_sha256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          tmpdir=$(mktemp -d)
+          trap 'rm -rf "$tmpdir"' EXIT
+          curl --fail --silent --show-error --location \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${version}/${archive}" \
+            --output "$tmpdir/$archive"
+          printf '%s  %s\n' "$expected_sha256" "$tmpdir/$archive" | sha256sum --check --status
+          tar --extract --gzip --file "$tmpdir/$archive" --directory "$tmpdir"
+          test -x "$tmpdir/gitleaks"
+          "$tmpdir/gitleaks" version
+          "$tmpdir/gitleaks" git --log-opts="--all" --redact=100 .
           snapshot=$(mktemp -d)
           git archive HEAD | tar -x -C "$snapshot"
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$snapshot:/source:ro" "$scanner" dir --redact=100 /source
+          "$tmpdir/gitleaks" dir --redact=100 "$snapshot"
       - name: Check release source and audit locked dependencies
         run: |
           uv lock --check

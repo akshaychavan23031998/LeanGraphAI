@@ -68,3 +68,11 @@ class BaseVectorStore(ABC):
     def info(self) -> CollectionInfo:
         """Return vector collection information."""
         ...
+
+    def inspect_vector(self, record_id: str, include_embedding: bool = False) -> dict[str, Any] | None:
+        """Return provider-neutral inspection data when supported.
+
+        This additive default preserves compatibility with existing injected
+        providers and test doubles that implement only the seven core methods.
+        """
+        raise NotImplementedError("This vector provider does not support inspection.")

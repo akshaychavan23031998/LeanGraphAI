@@ -1,83 +1,79 @@
 {
     "format":  "internal VEX assessment draft (not an approved or standards-conformant VEX document)",
     "product":  "leangraph-ai 0.1.0",
-    "dependency":  "chromadb==1.5.9",
+    "dependency":  "chromadb removed from runtime",
     "owner_approval":  false,
     "release_allowed":  false,
-    "scope":  "single trusted local user, trusted database and model cache, embedded Rust API only; redirected persistence paths are rejected",
+    "scope":  "SQLite + NumPy exact local provider; existing Chroma workspaces are detected and never silently migrated",
     "review_required":  "before publication and on any dependency, source, advisory or threat boundary change",
     "statements":  [
                        {
                            "advisory":  "PYSEC-2026-311",
                            "alias":  "CVE-2026-45829",
                            "reference":  "https://osv.dev/vulnerability/PYSEC-2026-311",
-                           "status":  "candidate_not_reachable_owner_review_required",
-                           "candidate_rationale":  "Supported code uses local PersistentClient with explicit RustBindingsAPI, no remote Chroma client/server, no user-controlled model repository, and no trust_remote_code path. This is not an upstream fix and requires security-owner VEX approval.",
+                           "status":  "not_affected_dependency_removed",
+                           "candidate_rationale":  "The vulnerable dependency is removed from the locked runtime graph. Existing Chroma persistence is fail-closed and is not imported, opened or silently migrated.",
                            "severity":  "critical",
-                           "disposition":  "under_investigation_release_blocker",
-                           "approval_required":  "independent security-owner approval; none granted",
+                           "disposition":  "dependency_removed_pending_release_verification",
+                           "approval_required":  "release security verification required; no VEX exception is requested",
                            "conditions":  [
-                                              "exact package chromadb==1.5.9 match",
-                                              "exact advisory allowlist match",
-                                              "raw audit retained",
-                                              "no unknown findings",
-                                              "non-expired approval"
+                                              "chromadb remains absent from the locked runtime dependency graph",
+                                              "no supported runtime path imports or loads ChromaDB",
+                                              "legacy Chroma persistence remains fail-closed",
+                                              "fresh dependency audit reports no known vulnerabilities before release"
                                           ]
                        },
                        {
                            "advisory":  "PYSEC-2026-3814",
                            "alias":  "CVE-2026-45833",
                            "reference":  "https://osv.dev/vulnerability/PYSEC-2026-3814",
-                           "status":  "candidate_not_reachable_owner_review_required",
-                           "candidate_rationale":  "Supported code does not expose collection configuration update or remote model configuration. Persisted Chroma state and trusted workspace ownership remain assumptions; redirected persistence paths are rejected.",
+                           "status":  "not_affected_dependency_removed",
+                           "candidate_rationale":  "The vulnerable dependency is removed from the locked runtime graph. Existing Chroma persistence is fail-closed and is not imported, opened or silently migrated.",
                            "severity":  "critical",
-                           "disposition":  "under_investigation_release_blocker",
-                           "approval_required":  "independent security-owner approval; none granted",
+                           "disposition":  "dependency_removed_pending_release_verification",
+                           "approval_required":  "release security verification required; no VEX exception is requested",
                            "conditions":  [
-                                              "exact package chromadb==1.5.9 match",
-                                              "exact advisory allowlist match",
-                                              "raw audit retained",
-                                              "no unknown findings",
-                                              "non-expired approval"
+                                              "chromadb remains absent from the locked runtime dependency graph",
+                                              "no supported runtime path imports or loads ChromaDB",
+                                              "legacy Chroma persistence remains fail-closed",
+                                              "fresh dependency audit reports no known vulnerabilities before release"
                                           ]
                        },
                        {
                            "advisory":  "PYSEC-2026-3815",
                            "alias":  "CVE-2026-45831",
                            "reference":  "https://osv.dev/vulnerability/PYSEC-2026-3815",
-                           "status":  "candidate_not_reachable_owner_review_required",
-                           "candidate_rationale":  "Supported code uses one embedded local client and no Chroma server, tenant administration or SimpleRBAC provider. This does not cover hostile imported databases or future remote-client features.",
+                           "status":  "not_affected_dependency_removed",
+                           "candidate_rationale":  "The vulnerable dependency is removed from the locked runtime graph. Existing Chroma persistence is fail-closed and is not imported, opened or silently migrated.",
                            "severity":  "high",
-                           "disposition":  "under_investigation_release_blocker",
-                           "approval_required":  "independent security-owner approval; none granted",
+                           "disposition":  "dependency_removed_pending_release_verification",
+                           "approval_required":  "release security verification required; no VEX exception is requested",
                            "conditions":  [
-                                              "exact package chromadb==1.5.9 match",
-                                              "exact advisory allowlist match",
-                                              "raw audit retained",
-                                              "no unknown findings",
-                                              "non-expired approval"
+                                              "chromadb remains absent from the locked runtime dependency graph",
+                                              "no supported runtime path imports or loads ChromaDB",
+                                              "legacy Chroma persistence remains fail-closed",
+                                              "fresh dependency audit reports no known vulnerabilities before release"
                                           ]
                        },
                        {
                            "advisory":  "PYSEC-2026-3813",
                            "alias":  "CVE-2026-45830",
                            "reference":  "https://osv.dev/vulnerability/PYSEC-2026-3813",
-                           "status":  "candidate_not_reachable_owner_review_required",
-                           "candidate_rationale":  "Supported code has no remote multi-tenant Chroma path. The product remains single trusted local user and makes no multi-user or hostile-database guarantee.",
+                           "status":  "not_affected_dependency_removed",
+                           "candidate_rationale":  "The vulnerable dependency is removed from the locked runtime graph. Existing Chroma persistence is fail-closed and is not imported, opened or silently migrated.",
                            "severity":  "high",
-                           "disposition":  "under_investigation_release_blocker",
-                           "approval_required":  "independent security-owner approval; none granted",
+                           "disposition":  "dependency_removed_pending_release_verification",
+                           "approval_required":  "release security verification required; no VEX exception is requested",
                            "conditions":  [
-                                              "exact package chromadb==1.5.9 match",
-                                              "exact advisory allowlist match",
-                                              "raw audit retained",
-                                              "no unknown findings",
-                                              "non-expired approval"
+                                              "chromadb remains absent from the locked runtime dependency graph",
+                                              "no supported runtime path imports or loads ChromaDB",
+                                              "legacy Chroma persistence remains fail-closed",
+                                              "fresh dependency audit reports no known vulnerabilities before release"
                                           ]
                        }
                    ],
     "proposed_expiration":  "2027-01-10",
-    "decision_status":  "pending_independent_security_owner_review",
+    "decision_status":  "dependency_removed_batch2_and_release_verification_pending",
     "reassessment_triggers":  [
                                   "dependency or supported-version change",
                                   "supported interface or deployment-mode change",

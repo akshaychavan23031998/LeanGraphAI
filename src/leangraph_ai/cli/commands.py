@@ -213,7 +213,7 @@ def _arguments(args):
 
 def doctor():
     """Discovery, not dependency-version validation or a health probe."""
-    names = ('pydantic','numpy','chromadb','networkx','psutil','pypdf','sentence_transformers','torch','transformers','fastapi','uvicorn')
+    names = ('pydantic','numpy','networkx','psutil','pypdf','sentence_transformers','torch','transformers','fastapi','uvicorn')
     return {'version': __version__, 'python': platform.python_version(), 'platform': platform.system(),
             'supported_python': sys.version_info[:2] == (3, 12),
             'import_discoverable': {name: importlib.util.find_spec(name) is not None for name in names},
