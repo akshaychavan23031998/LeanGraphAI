@@ -58,14 +58,15 @@ jobs:
           tags: leangraphai:scan
 
       - name: Scan image for fixable critical and high vulnerabilities
-        uses: docker/scout-action@v1
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
-          command: cves
-          image: leangraphai:scan
-          only-severities: critical,high
-          only-fixed: true
-          exit-code: true
-          summary: true
+          image-ref: leangraphai:scan
+          scan-type: image
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          vuln-type: os,library
 
       - name: Build and publish signed metadata
         uses: docker/build-push-action@v6
