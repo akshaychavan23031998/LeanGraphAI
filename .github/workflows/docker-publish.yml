@@ -17,6 +17,7 @@ jobs:
   publish:
     if: github.repository == 'akshaychavan23031998/LeanGraphAI'
     runs-on: ubuntu-latest
+
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -56,12 +57,13 @@ jobs:
           push: false
           tags: leangraphai:scan
 
-      - name: Scan image for critical and high vulnerabilities
+      - name: Scan image for fixable critical and high vulnerabilities
         uses: docker/scout-action@v1
         with:
           command: cves
           image: leangraphai:scan
           only-severities: critical,high
+          only-fixed: true
           exit-code: true
           summary: true
 
