@@ -266,7 +266,6 @@ Python package:
 ```text
 https://pypi.org/project/leangraph-ai/
 ```
-
 ## Release security
 
 The release pipeline scans the container for fixable Critical and High
