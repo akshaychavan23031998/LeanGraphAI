@@ -4,15 +4,15 @@
 
 LeanGraphAI is a local-first, resource-efficient and model-agnostic document intelligence framework. It combines semantic retrieval, explicit knowledge graphs, deterministic source-backed reasoning and optional local language-model inference. The goal is to answer supported questions without paying the cost of generation when a verified answer already exists.
 
-**Status:** Experimental v0.1.0. Project 13 closed with 1,999 passing automated tests and independent wheel/sdist installations on Windows with Python 3.12. Two Windows laptops were used for consumer verification. This is not production-ready or a guarantee of answer accuracy. Public release availability must be confirmed on [PyPI](https://pypi.org/project/leangraph-ai/).
+**Status:** Experimental v0.1.1 preparation. Project 14 security remediation is complete; SQLite + NumPy is the supported vector backend. Project 15 adds a local Docker distribution for Linux/amd64. This is not production-ready or a guarantee of answer accuracy. v0.1.0 is public on [PyPI](https://pypi.org/project/leangraph-ai/); v0.1.1 is prepared locally and is not yet published.
 
 ## Install the Python framework
 
-Once v0.1.0 is published, use Python 3.12 in a fresh virtual environment:
+Use Python 3.12 in a fresh virtual environment:
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install leangraph-ai==0.1.0
+.\.venv\Scripts\python.exe -m pip install leangraph-ai==0.1.1
 .\.venv\Scripts\leangraph-ai.exe --version
 .\.venv\Scripts\leangraph-ai.exe doctor
 ```
@@ -68,7 +68,7 @@ A conventional generation-dependent pipeline retrieves passages and asks a model
 ```mermaid
 flowchart TD
     PDF[PDF documents] --> IDX[Versioned pages and chunks]
-    IDX --> V[MiniLM embeddings and Chroma]
+    IDX --> V[MiniLM embeddings and SQLite + NumPy]
     IDX --> G[Source-backed graph]
     IDX --> C[Active source catalog]
     Q[Question] --> R[Adaptive routing]
@@ -217,8 +217,22 @@ Earlier component documents and result files describe their original development
 
 Projects 1–11 form the engine foundation. Project 12 integrates and verifies the local application. Project 13 extracts a shared runtime and introduces a reusable SDK and CLI (Batch 4 distribution verification completed); Project 14 focuses on packaging, onboarding and distribution. Contextual role questions, broad paraphrase support, sparse stored graph coverage, CPU generation latency, fresh held-out evaluation, multi-platform support and public deployment hardening remain open. The project does not guarantee correctness on arbitrary PDFs or replace independent review of important answers.
 
+## Docker distribution
+
+The planned v0.1.1 container image is `ghcr.io/akshaychavan23031998/leangraphai:0.1.1` (available after the v0.1.1 release). For local use, bind the host loopback interface and persist application state and model cache:
+
+```powershell
+docker run --rm `
+  -p 127.0.0.1:8000:8000 `
+  -v leangraphai-data:/data `
+  -v leangraphai-cache:/cache `
+  ghcr.io/akshaychavan23031998/leangraphai:0.1.1
+```
+
+The image serves the web application and API and supports `--version` and `--help`. It does not bundle model weights. Optional Ollama generation remains opt-in and may use `LEANGRAPH_OLLAMA_URL=http://host.docker.internal:11434` for a separately managed host service. This is a trusted single-user/local deployment, not a public multi-user service. See [Docker usage](https://github.com/akshaychavan23031998/LeanGraphAI/blob/main/docs/docker.md).
+
 ## Third-party terms and security
 
-The v0.1.0 release candidate retains `chromadb==1.5.9`, which has four unresolved upstream advisories. They are not fixed by LeanGraphAI. The supported configuration is embedded, local and single-user; do not expose a standalone ChromaDB server, import arbitrary persisted Chroma directories, or use the application as a multi-tenant security boundary. Review the security policy before sensitive-data use. Root-level remediation is deferred to Project 15 and remains subject to security-owner review.
+ChromaDB is not a supported runtime dependency. SQLite + NumPy is the supported vector backend. Legacy Chroma persistence is not silently opened or migrated; verified source documents should be reindexed into current storage. The application remains local and single-user and is not a multi-tenant security boundary. Review the security policy before sensitive-data use.
 
 See [third-party notices](https://github.com/akshaychavan23031998/LeanGraphAI/blob/main/THIRD_PARTY_NOTICES.md), [model licenses](https://github.com/akshaychavan23031998/LeanGraphAI/blob/main/docs/model_licenses.md), and [security policy](https://github.com/akshaychavan23031998/LeanGraphAI/blob/main/SECURITY.md). Model weights are separately provisioned. Qwen 3B variants may have research-license restrictions. Use only trusted local workspaces and model caches.

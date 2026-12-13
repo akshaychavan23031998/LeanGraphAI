@@ -1,7 +1,17 @@
 """Central configuration for LeanGraphAI."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import os
 from pathlib import Path
+
+
+DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
+
+
+def _ollama_url() -> str:
+    """Return the explicit Ollama endpoint override or the local default."""
+
+    return os.environ.get("LEANGRAPH_OLLAMA_URL", DEFAULT_OLLAMA_URL)
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +67,7 @@ class LLMConfig:
 
     provider: str = "ollama"
 
-    base_url: str = "http://127.0.0.1:11434"
+    base_url: str = field(default_factory=_ollama_url)
 
     fast_model: str = "qwen2.5-coder:1.5b"
 
@@ -206,7 +216,7 @@ class IndexConfig:
 class GenerationConfig:
     """Configuration for local language model execution."""
 
-    base_url: str = "http://127.0.0.1:11434"
+    base_url: str = field(default_factory=_ollama_url)
 
     default_model: str = "qwen2.5-coder:1.5b"
 

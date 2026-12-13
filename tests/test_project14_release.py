@@ -12,7 +12,7 @@ spec.loader.exec_module(dist)
 
 def test_release_contract():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert project["name"] == "leangraph-ai" and project["version"] == "0.1.0"
+    assert project["name"] == "leangraph-ai" and project["version"] == "0.1.1"
     assert project["license"] == "Apache-2.0" and project["license-files"] == ["LICENSE", "THIRD_PARTY_NOTICES.md"]
     assert "Apache License" in (ROOT / "LICENSE").read_text(encoding="utf-8")
     assert "Development Status :: 3 - Alpha" in project["classifiers"]
@@ -45,7 +45,7 @@ def test_license_archive_contract(tmp_path, kind, fault):
     import tarfile
     import zipfile
     project, source = dist.project_contract(ROOT)
-    stem = 'leangraph_ai-0.1.0'
+    stem = f"leangraph_ai-{project['version']}"
     headers = [f"Name: {project['name']}", f"Version: {project['version']}",
                f"Requires-Python: {project['requires-python']}", 'Description-Content-Type: text/markdown',
                f"License-Expression: {project['license']}", 'License-File: LICENSE',

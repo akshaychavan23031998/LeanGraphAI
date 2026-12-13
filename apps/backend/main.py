@@ -185,7 +185,7 @@ def create_app(root=None, *, workspace_factory=Workspace, hosts=HOSTS, serve_fro
         return {'max_documents':MAX_DOCS,'max_file_bytes':MAX_FILE,'max_workspace_bytes':MAX_TOTAL,
                 'generation_default':False,'embedding_model':'sentence-transformers/all-MiniLM-L6-v2',
                 'embedding_device':'cpu','embedding_threads':2,'semantic_cache':False,'exact_cache':True,
-                'ollama_endpoint':'http://127.0.0.1:11434','max_concurrent_operations':1,
+                'ollama_endpoint':os.environ.get('LEANGRAPH_OLLAMA_URL','http://127.0.0.1:11434'),'max_concurrent_operations':1,
                 'storage':'Local SQLite + content-addressed PDFs + disposable Chroma/graph snapshots',
                 'deployment':'Single trusted local user. No public-network deployment.'}
 

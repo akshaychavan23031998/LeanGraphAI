@@ -21,6 +21,17 @@ from leangraph_ai.models import (
 )
 
 
+def test_ollama_endpoint_can_be_overridden_explicitly(monkeypatch):
+    monkeypatch.setenv("LEANGRAPH_OLLAMA_URL", "http://host.docker.internal:11434")
+    provider = OllamaProvider()
+    assert provider.base_url == "http://host.docker.internal:11434"
+
+
+def test_ollama_endpoint_defaults_to_loopback(monkeypatch):
+    monkeypatch.delenv("LEANGRAPH_OLLAMA_URL", raising=False)
+    assert OllamaProvider().base_url == "http://127.0.0.1:11434"
+
+
 @pytest.fixture
 def provider(monkeypatch):
 

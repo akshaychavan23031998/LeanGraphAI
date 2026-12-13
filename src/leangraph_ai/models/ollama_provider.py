@@ -118,6 +118,9 @@ class OllamaProvider(BaseModelProvider):
                 "localhost",
                 "127.0.0.1",
                 "::1",
+                # Docker Desktop's documented host bridge for an explicitly
+                # configured host-local Ollama service.
+                "host.docker.internal",
             }:
 
                 raise ConfigurationError(

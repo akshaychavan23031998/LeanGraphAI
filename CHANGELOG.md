@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 — Docker distribution preparation
+
+- Added a reproducible multi-stage Docker image for Linux/amd64 with the API, compiled web UI, SDK and CLI.
+- Added persistent `/data` workspace and `/cache` model-cache volumes.
+- Added explicit `LEANGRAPH_OLLAMA_URL` support for an external local Ollama service; the default remains loopback and generation remains opt-in.
+- Clarified the SQLite + NumPy vector backend and current security state.
+- Prepared GHCR publication metadata and current release documentation. Public publication is owned by Project 15 Prompt 3.
+
 ## 0.1.0 — First experimental release candidate
 
 - Local PDF ingestion, semantic retrieval, bounded graph and source-backed reasoning.

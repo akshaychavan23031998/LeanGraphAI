@@ -252,10 +252,11 @@ def verify_install(runner, artifact, info, name, network, real, demo, pdfs, cons
                 '--constraint', constraints, '--build-constraints', build_constraints, *offline, artifact])
     runner.run(['uv', 'pip', 'check', '--python', python])
     runner.run(['uv', 'pip', 'freeze', '--python', python])
-    installed = json.loads(runner.run([python, '-I', '-c', PROBE, ROOT, '0.1.0', artifact], cwd=root))
+    project_version = project_contract(ROOT)[0]['version']
+    installed = json.loads(runner.run([python, '-I', '-c', PROBE, ROOT, project_version, artifact], cwd=root))
     require(installed.pop('package_hashes') == info['package_hashes'], 'Installed package bytes mismatch')
     version = runner.run([cli, '--version'], cwd=root).strip()
-    require(version == 'LeanGraphAI v0.1.0', 'CLI version mismatch')
+    require(version == f'LeanGraphAI v{project_version}', 'CLI version mismatch')
     require(runner.run([cli], cwd=root).splitlines() == [version, 'Less compute. Connected knowledge.'], 'CLI banner mismatch')
     require('ingest' in runner.run([cli, '--help'], cwd=root), 'CLI help missing')
     require('ingest' in runner.run([python, '-I', '-m', 'leangraph_ai.cli', '--help'], cwd=root), 'Module help missing')
