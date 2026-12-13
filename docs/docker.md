@@ -1,20 +1,94 @@
 # Docker
 
-LeanGraphAI's planned public container image is
-`ghcr.io/akshaychavan23031998/leangraphai:<version>`. It is not published by
-this development batch. The image is intended for a single trusted local user,
-with the API and the compiled web application served by one Python process.
+LeanGraphAI publishes public container images for versioned releases.
 
-## Local image
+Primary container registry:
 
-Build from the repository root:
+```text
+ghcr.io/akshaychavan23031998/leangraphai:<version>
+```
+
+Docker Hub mirror:
+
+```text
+akshay23031998/leangraphai:<version>
+```
+
+Current release:
+
+```text
+0.1.1
+```
+
+The container is intended for a single trusted local user. The API and compiled
+web application are served by one Python process.
+
+## Pull the public image
+
+From GitHub Container Registry:
+
+```powershell
+docker pull ghcr.io/akshaychavan23031998/leangraphai:0.1.1
+```
+
+From Docker Hub:
+
+```powershell
+docker pull akshay23031998/leangraphai:0.1.1
+```
+
+The `latest` tag is also available:
+
+```powershell
+docker pull akshay23031998/leangraphai:latest
+```
+
+For reproducible usage, prefer an explicit version such as `0.1.1` instead of
+`latest`.
+
+## Run the public image
+
+Run LeanGraphAI locally and expose the application only on the local machine:
+
+```powershell
+docker run --rm `
+  --publish 127.0.0.1:8000:8000 `
+  --volume leangraphai-data:/data `
+  --volume leangraphai-model-cache:/cache `
+  akshay23031998/leangraphai:0.1.1
+```
+
+Then open:
+
+```text
+http://127.0.0.1:8000/
+```
+
+The health endpoint is:
+
+```text
+http://127.0.0.1:8000/api/v1/health
+```
+
+You can use the equivalent GHCR image instead:
+
+```powershell
+docker run --rm `
+  --publish 127.0.0.1:8000:8000 `
+  --volume leangraphai-data:/data `
+  --volume leangraphai-model-cache:/cache `
+  ghcr.io/akshaychavan23031998/leangraphai:0.1.1
+```
+
+## Local image build
+
+Developers can also build the image directly from the repository root:
 
 ```powershell
 docker build --tag leangraphai:project15-local .
 ```
 
-The default command starts the API on port 8000 inside the container. Bind the
-host side explicitly for local-only use:
+Run the locally built image:
 
 ```powershell
 docker run --rm `
@@ -24,45 +98,78 @@ docker run --rm `
   leangraphai:project15-local
 ```
 
-The health endpoint is `http://127.0.0.1:8000/api/v1/health`, and the web UI is
-at `http://127.0.0.1:8000/` when the frontend was included in the image.
-
 ## CLI and SDK
 
-The entrypoint dispatches CLI arguments while retaining the normal package CLI:
+The container entrypoint dispatches CLI arguments while retaining the normal
+LeanGraphAI package CLI.
+
+For the public Docker Hub image:
 
 ```powershell
-docker run --rm leangraphai:project15-local --version
-docker run --rm leangraphai:project15-local --help
+docker run --rm akshay23031998/leangraphai:0.1.1 --version
+docker run --rm akshay23031998/leangraphai:0.1.1 --help
 ```
 
-The installed Python SDK is available to applications run in the image. The
-container does not automatically download embedding models. Provision the
+For GHCR:
+
+```powershell
+docker run --rm ghcr.io/akshaychavan23031998/leangraphai:0.1.1 --version
+docker run --rm ghcr.io/akshaychavan23031998/leangraphai:0.1.1 --help
+```
+
+Expected version output:
+
+```text
+LeanGraphAI v0.1.1
+```
+
+The installed Python SDK is available to applications run inside the image.
+
+The container does not automatically download embedding models. Provision the
 required trusted model into `/cache` separately, or use a pre-populated cache.
-Simple version/help commands do not initialize the application worker.
+Simple version and help commands do not initialize the application worker.
 
-## Storage and optional generation
+## Storage
 
-`/data` contains the application workspace and should be a persistent volume.
-`/cache` is a persistent model-cache volume. Ollama is not bundled or started;
-generation remains opt-in and, if configured, uses a separately managed local
-Ollama service. No credentials are placed in the image.
+LeanGraphAI uses two important container paths:
 
-The container binds `0.0.0.0` internally so Docker port publishing works. This
-does not make the application suitable for public or multi-user deployment.
-Publish to `127.0.0.1` for a local workstation and do not use host networking.
-The application remains a single-user, trusted-local-process design.
+```text
+/data
+/cache
+```
 
-The initial supported target is Linux `amd64`. Runtime certification must be
-performed with Docker Engine; a Docker client alone is insufficient.
+`/data` contains the application workspace and should normally use persistent
+storage.
 
-The Docker builder selects UV's official CPU Torch backend explicitly. The
-public Python lock and package dependency contract remain unchanged, while the
-CPU-first container avoids installing Linux CUDA/NVIDIA runtime packages that
-the application does not use.
+`/cache` contains model-related caches and should also be persisted when models
+need to be reused across container restarts.
 
-To use an external Ollama service from Docker, explicitly set the endpoint
-override. Docker Desktop provides `host.docker.internal` for a host service:
+Example:
+
+```powershell
+docker run --rm `
+  --publish 127.0.0.1:8000:8000 `
+  --volume leangraphai-data:/data `
+  --volume leangraphai-model-cache:/cache `
+  akshay23031998/leangraphai:0.1.1
+```
+
+## Optional Ollama generation
+
+Ollama is not bundled or started by the LeanGraphAI container.
+
+Generation remains opt-in and, when configured, uses a separately managed
+Ollama service. No Ollama credentials or model files are embedded in the
+LeanGraphAI image.
+
+The default Ollama endpoint remains:
+
+```text
+http://127.0.0.1:11434
+```
+
+When Docker Desktop needs to connect from the container to Ollama running on
+the host machine, explicitly override the endpoint:
 
 ```powershell
 docker run --rm `
@@ -70,8 +177,107 @@ docker run --rm `
   --publish 127.0.0.1:8000:8000 `
   --volume leangraphai-data:/data `
   --volume leangraphai-model-cache:/cache `
-  leangraphai:project15-local
+  akshay23031998/leangraphai:0.1.1
 ```
 
-The default remains `http://127.0.0.1:11434`, generation remains opt-in, and
-the provider continues to enforce its existing local-endpoint validation.
+The provider continues to enforce its existing local-endpoint validation.
+
+## Networking and security model
+
+The application binds to:
+
+```text
+0.0.0.0:8000
+```
+
+inside the container so Docker port publishing works correctly.
+
+`0.0.0.0` is a bind address, not a browser URL.
+
+For local use, open:
+
+```text
+http://127.0.0.1:8000/
+```
+
+or:
+
+```text
+http://localhost:8000/
+```
+
+The current application is designed as a single-user, trusted-local-process
+application.
+
+Publishing the container port does not make LeanGraphAI suitable for arbitrary
+public or multi-user Internet deployment.
+
+For local workstation use, publish the host side explicitly to `127.0.0.1` and
+do not use host networking.
+
+## Platform
+
+The initial supported container target is:
+
+```text
+linux/amd64
+```
+
+Runtime certification is performed with Docker Engine.
+
+The Docker builder explicitly selects the CPU-only Torch backend. This avoids
+installing Linux CUDA and NVIDIA runtime packages that LeanGraphAI does not
+require for its default CPU-first container deployment.
+
+## Public registries
+
+GitHub Container Registry package:
+
+```text
+https://github.com/akshaychavan23031998/LeanGraphAI/pkgs/container/leangraphai
+```
+
+GHCR image:
+
+```text
+ghcr.io/akshaychavan23031998/leangraphai:0.1.1
+```
+
+Docker Hub repository:
+
+```text
+https://hub.docker.com/r/akshay23031998/leangraphai
+```
+
+Docker Hub image:
+
+```text
+akshay23031998/leangraphai:0.1.1
+```
+
+Source repository:
+
+```text
+https://github.com/akshaychavan23031998/LeanGraphAI
+```
+
+Python package:
+
+```text
+https://pypi.org/project/leangraph-ai/
+```
+
+## Release security
+
+The release pipeline scans the container for fixable Critical and High
+vulnerabilities before publication.
+
+For the `0.1.1` release, all currently fixable Critical and High findings were
+remediated before publication.
+
+Some vulnerabilities may still be reported in upstream operating-system
+packages when no fixed package version is available. These remain visible to
+security scanners and are not silently suppressed.
+
+The GHCR publishing workflow also generates software supply-chain metadata,
+including SBOM and provenance attestations.
